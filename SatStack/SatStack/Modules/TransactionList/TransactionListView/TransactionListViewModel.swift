@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import SwiftUI
 
@@ -47,7 +46,10 @@ final class TransactionListViewModel: TransactionListViewModelProtocol {
 
     private let storage: PersistentStorable
     private let mempoolSpaceAPI: MempoolSpaceAPIProtocol
-    private var cancellables = Set<AnyCancellable>()
+
+    /// The load in flight. A new load cancels it, so an older refresh never
+    /// overwrites the results of a newer one.
+    private var loadTask: Task<Void, Never>?
 
     init(
         uiState: TransactionListUiState = .init(),
@@ -67,46 +69,19 @@ final class TransactionListViewModel: TransactionListViewModelProtocol {
 
     // MARK: - Actions
 
+    /// Shows the saved transactions, then refreshes them all from mempool.space.
+    ///
+    /// Returns only once every refresh has finished, so `.refreshable` keeps its
+    /// spinner until the data has arrived.
+    @MainActor
     func loadTransactions() async {
-        Task { @MainActor in
-            uiState.isLoading = true
-            defer { uiState.isLoading = false }
-
-            do {
-                // 1. Display saved transactions immediately from local storage.
-                let stored = try await storage.fetchAll(WatchTransactionResponse.self)
-                uiState.transactions = stored
-                uiState.loadingTxIds = Set(stored.map(\.txId))
-
-                // 2. Cancel any in-flight refresh before starting a new one.
-                cancellables.removeAll()
-
-                // 3. Refresh all transactions in parallel via Combine.
-                //    Publishers.MergeMany subscribes to every publisher simultaneously,
-                //    so all API calls run concurrently. Results arrive as each call completes.
-                Publishers.MergeMany(stored.map { makeRefreshPublisher(for: $0.txId) })
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] result in
-                        guard let self else { return }
-                        self.uiState.loadingTxIds.remove(result.txId)
-                        guard let refreshed = result.response else { return }
-                        if let index = self.uiState.transactions.firstIndex(where: { $0.txId == refreshed.txId }) {
-                            self.uiState.transactions[index] = refreshed
-                        }
-                        Task {
-                            do {
-                                try await self.storage.save(refreshed, id: refreshed.txId)
-                            } catch {
-                                Log.print.error("❌ Failed to persist transaction: \(error.localizedDescription)")
-                            }
-                        }
-                    }
-                    .store(in: &cancellables)
-
-            } catch {
-                Log.print.error("❌ Failed to load transactions: \(error.localizedDescription)")
-            }
+        loadTask?.cancel()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performLoad()
         }
+        loadTask = task
+        await task.value
     }
 
     func deleteTransaction(txId: String) async {
@@ -125,66 +100,116 @@ final class TransactionListViewModel: TransactionListViewModelProtocol {
     // MARK: - Private
 
     /// A named result type for each parallel refresh call.
-    private struct RefreshResult {
+    private struct RefreshResult: Sendable {
         let txId: String
         let response: WatchTransactionResponse?
     }
 
-    /// Creates a Combine publisher that fetches a single transaction from the mempool.space API.
+    @MainActor
+    private func performLoad() async {
+        uiState.isLoading = true
+        // A cancelled load leaves the flag to the load that replaced it.
+        defer { if !Task.isCancelled { uiState.isLoading = false } }
+
+        // 1. Display saved transactions immediately from local storage.
+        let stored: [WatchTransactionResponse]
+        do {
+            stored = try await storage.fetchAll(WatchTransactionResponse.self)
+        } catch {
+            Log.print.error("❌ Failed to load transactions: \(error.localizedDescription)")
+            return
+        }
+        guard !Task.isCancelled else { return }
+        uiState.transactions = stored
+        uiState.loadingTxIds = Set(stored.map(\.txId))
+        guard !stored.isEmpty else { return }
+
+        // 2. Fetch the chain tip once and reuse it for every confirmation count.
+        let tipHeight: Int?
+        do {
+            tipHeight = try await mempoolSpaceAPI.fetchBlockTipHeight()
+        } catch {
+            tipHeight = nil
+            Log.print.warning("⚠️ Failed to fetch the block tip height: \(error.localizedDescription)")
+        }
+
+        // 3. Refresh all transactions in parallel; results are applied as each one completes.
+        let api = mempoolSpaceAPI
+        await withTaskGroup(of: RefreshResult.self) { group in
+            for transaction in stored {
+                let txId = transaction.txId
+                group.addTask {
+                    await Self.refresh(txId: txId, tipHeight: tipHeight, api: api)
+                }
+            }
+
+            for await result in group {
+                guard !Task.isCancelled else { return }
+                uiState.loadingTxIds.remove(result.txId)
+                guard let refreshed = result.response else { continue }
+                if let index = uiState.transactions.firstIndex(where: { $0.txId == refreshed.txId }) {
+                    uiState.transactions[index] = refreshed
+                }
+                do {
+                    try await storage.save(refreshed, id: refreshed.txId)
+                } catch {
+                    Log.print.error("❌ Failed to persist transaction: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Fetches a single transaction from the mempool.space API.
     ///
-    /// - Uses `Deferred` so the network call starts only upon subscription.
-    /// - Never fails: network errors resolve to a `nil` response so the
-    ///   loading indicator is removed regardless of outcome.
+    /// - Never fails: a network error resolves to a `nil` response, so the
+    ///   loading indicator is removed regardless of outcome and the saved entry is kept.
     /// - Maps `MempoolTransactionResponse` to `WatchTransactionResponse`:
     ///   - `status`   ← confirmed boolean
     ///   - `feeSats`  ← fee in satoshis
     ///   - `valueBtc` ← sum of all outputs converted from satoshis to BTC
-    ///   - `confirmations` ← currentBlockHeight − txBlockHeight + 1 (or 0 if pending)
-    private func makeRefreshPublisher(for txId: String) -> AnyPublisher<RefreshResult, Never> {
-        Deferred {
-            Future { [weak self] promise in
-                Task { [weak self] in
-                    guard let self else { return }
-                    do {
-                        async let txFetch = self.mempoolSpaceAPI.fetchTransaction(txId: txId)
-                        async let tipFetch = self.mempoolSpaceAPI.fetchBlockTipHeight()
-                        let (tx, tipHeight) = try await (txFetch, tipFetch)
-                        let totalSats = tx.vout.reduce(0) { $0 + $1.value }
-                        let confirmations: Int = {
-                            guard tx.status.confirmed, let blockHeight = tx.status.blockHeight else { return 0 }
-                            return max(0, tipHeight - blockHeight + 1)
-                        }()
-                        let response = WatchTransactionResponse(
-                            confirmations: confirmations,
-                            status: tx.status.confirmed ? .confirmed : .pending,
-                            txId: tx.txid,
-                            valueBtc: totalSats > 0 ? Double(totalSats) / 100_000_000 : nil,
-                            feeSats: tx.fee,
-                            estimatedMinutes: nil,
-                            senderAddress: nil,
-                            blockPosition: nil
-                        )
-                        promise(.success(RefreshResult(txId: txId, response: response)))
-                    } catch {
-                        if case HTTPError.notFound = error {
-                            let notFound = WatchTransactionResponse(
-                                confirmations: 0,
-                                status: .notFound,
-                                txId: txId,
-                                valueBtc: nil,
-                                feeSats: nil,
-                                estimatedMinutes: nil,
-                                senderAddress: nil,
-                                blockPosition: nil
-                            )
-                            promise(.success(RefreshResult(txId: txId, response: notFound)))
-                        } else {
-                            promise(.success(RefreshResult(txId: txId, response: nil)))
-                        }
-                    }
-                }
+    ///   - `confirmations` ← tipHeight − txBlockHeight + 1 (or 0 if pending)
+    /// - A confirmed transaction needs `tipHeight` for its confirmation count; without
+    ///   it the response is `nil` and the saved entry is kept.
+    private static func refresh(
+        txId: String,
+        tipHeight: Int?,
+        api: MempoolSpaceAPIProtocol
+    ) async -> RefreshResult {
+        do {
+            let tx = try await api.fetchTransaction(txId: txId)
+            let confirmations: Int
+            if tx.status.confirmed, let blockHeight = tx.status.blockHeight {
+                guard let tipHeight else { return RefreshResult(txId: txId, response: nil) }
+                confirmations = max(0, tipHeight - blockHeight + 1)
+            } else {
+                confirmations = 0
             }
+            let totalSats = tx.vout.reduce(0) { $0 + $1.value }
+            let response = WatchTransactionResponse(
+                confirmations: confirmations,
+                status: tx.status.confirmed ? .confirmed : .pending,
+                txId: tx.txid,
+                valueBtc: totalSats > 0 ? Double(totalSats) / 100_000_000 : nil,
+                feeSats: tx.fee,
+                estimatedMinutes: nil,
+                senderAddress: nil,
+                blockPosition: nil
+            )
+            return RefreshResult(txId: txId, response: response)
+        } catch HTTPError.notFound {
+            let notFound = WatchTransactionResponse(
+                confirmations: 0,
+                status: .notFound,
+                txId: txId,
+                valueBtc: nil,
+                feeSats: nil,
+                estimatedMinutes: nil,
+                senderAddress: nil,
+                blockPosition: nil
+            )
+            return RefreshResult(txId: txId, response: notFound)
+        } catch {
+            return RefreshResult(txId: txId, response: nil)
         }
-        .eraseToAnyPublisher()
     }
 }
