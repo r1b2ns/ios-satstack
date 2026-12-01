@@ -97,18 +97,6 @@ class APNsTokenManager: ObservableObject, APNsTokenProviding {
         }
     }
 
-    /// Clears the APNs device token.
-    func clearToken() {
-        self.deviceToken = nil
-        storage.removeObject(forKey: tokenKey)
-        Log.print.info("🗑️ APNs token removed")
-    }
-
-    /// Returns the current token or nil.
-    func getToken() -> String? {
-        return deviceToken
-    }
-
     /// Whether a token is currently available.
     var hasToken: Bool {
         return deviceToken != nil

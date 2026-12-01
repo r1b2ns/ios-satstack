@@ -33,13 +33,6 @@ enum PrintProtocol {
         }
         return string
     }
-
-    /// Logs response data for a given scope and URL at `info` level.
-    static func logDebugData(scope: String, url: String?, data: Data?) {
-        Log.print.info("🔬 DEBUG MODE ON FOR: \(scope)")
-        Log.print.info("📡 URL: \(url ?? "No URL passed")")
-        Log.print.info("\(data?.debugString ?? "No Data passed")")
-    }
 }
 
 // MARK: - URLRequest curl logging
@@ -74,13 +67,5 @@ private extension URLRequest {
 
         let curlCommand = command.joined(separator: " \\\n\t")
         Log.print.info("📡 \(curlCommand)")
-    }
-}
-
-// MARK: - Data debug helpers
-
-private extension Data {
-    var debugString: String {
-        String(data: self, encoding: .utf8)?.replacingOccurrences(of: "\\/", with: "/") ?? "Unable to decode data"
     }
 }

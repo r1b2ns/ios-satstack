@@ -18,12 +18,6 @@ struct WalletTransaction: Identifiable, Codable {
     /// Whether the transaction has been included in a confirmed block.
     let isConfirmed: Bool
 
-    /// Truncated identifier suitable for compact display (e.g. `bc1qxy2kg…x0wlh`).
-    var shortAddress: String {
-        guard address.count > 18 else { return address }
-        return "\(address.prefix(6))…\(address.suffix(6))"
-    }
-
     /// Human-readable relative date (e.g. "2 hours ago").
     var relativeDate: String {
         let formatter = RelativeDateTimeFormatter()

@@ -27,18 +27,6 @@ enum FiatCurrency: String, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .usd: return "$"
-        case .eur: return "€"
-        case .gbp: return "£"
-        case .cad: return "CA$"
-        case .chf: return "Fr"
-        case .aud: return "A$"
-        case .jpy: return "¥"
-        }
-    }
-
     var flag: String {
         switch self {
         case .usd: return "🇺🇸"
