@@ -28,7 +28,9 @@ struct GetRecommendedFeesRequest: Requestable {
 
     typealias Response = RecommendedFeesResponse
 
-    var baseURL: URL       { URL(string: BDKNetworkConfig.esploraURL)! }
+    /// Esplora API base URL (injected by `MempoolSpaceAPI`).
+    let baseURL: URL
+
     var path: String       { "/v1/fees/recommended" }
     var method: HTTPMethod { .get }
 }

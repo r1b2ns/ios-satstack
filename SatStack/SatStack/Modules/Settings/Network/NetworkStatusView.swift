@@ -28,7 +28,7 @@ struct NetworkStatusView: View {
                 buildEndpointRow(endpoint)
             }
         } header: {
-            Text(BDKNetworkConfig.networkName.capitalized)
+            Text(NetworkConfig.networkName.capitalized)
         } footer: {
             buildLegend()
         }

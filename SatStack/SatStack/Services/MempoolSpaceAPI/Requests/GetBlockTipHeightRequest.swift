@@ -7,7 +7,9 @@ struct GetBlockTipHeightRequest: Requestable {
 
     typealias Response = Int
 
-    var baseURL: URL       { URL(string: BDKNetworkConfig.esploraURL)! }
+    /// Esplora API base URL (injected by `MempoolSpaceAPI`).
+    let baseURL: URL
+
     var path: String       { "/blocks/tip/height" }
     var method: HTTPMethod { .get }
 }

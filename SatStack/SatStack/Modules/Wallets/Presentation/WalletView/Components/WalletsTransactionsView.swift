@@ -6,7 +6,7 @@ private extension WalletTransaction {
 
     /// Full mempool.space URL for this transaction, network-aware.
     var mempoolURL: URL? {
-        BDKNetworkConfig.transactionURL(txid: address)
+        NetworkConfig.transactionURL(txid: address)
     }
 }
 

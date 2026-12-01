@@ -8,12 +8,16 @@ final class MempoolSpaceAPITests: XCTestCase {
     private var mockNetwork: MockNetworkManager!
     private var sut: MempoolSpaceAPI!
 
+    /// Explicit mainnet base URL so the expectations don't depend on the
+    /// network configured for the build (signet in Debug).
+    private static let baseURL = URL(string: "https://mempool.space/api")!
+
     // MARK: - Setup
 
     override func setUp() {
         super.setUp()
         mockNetwork = MockNetworkManager()
-        sut = MempoolSpaceAPI(network: mockNetwork)
+        sut = MempoolSpaceAPI(network: mockNetwork, baseURL: Self.baseURL)
     }
 
     override func tearDown() {
@@ -103,6 +107,19 @@ final class MempoolSpaceAPITests: XCTestCase {
         }
     }
     """.utf8)
+
+    // MARK: - Base URL injection
+
+    func test_injectedBaseURL_isUsedForRequests() async throws {
+        let signetURL = try XCTUnwrap(URL(string: "https://mempool.space/signet/api"))
+        sut = MempoolSpaceAPI(network: mockNetwork, baseURL: signetURL)
+        mockNetwork.stubbedResponseData = Self.feesJSON
+
+        _ = try await sut.fetchRecommendedFees()
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/signet/api/v1/fees/recommended")
+    }
 
     // MARK: - fetchPrices — Endpoint
 

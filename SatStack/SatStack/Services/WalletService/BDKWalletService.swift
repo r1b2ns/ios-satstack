@@ -15,7 +15,7 @@ enum BlockchainBackend {
     
     var url: String {
         switch self {
-        case .esplora:  return BDKNetworkConfig.esploraURL
+        case .esplora:  return NetworkConfig.esploraURL
         case .electrum: return BDKNetworkConfig.electrumURL
         }
     }
@@ -236,7 +236,7 @@ struct BDKWalletService: WalletServiceProtocol {
         let tx = try psbt.extractTx()
         let txid = tx.computeTxid()
 
-        let broadcastClient = EsploraClient(url: BDKNetworkConfig.esploraURL)
+        let broadcastClient = EsploraClient(url: NetworkConfig.esploraURL)
         try broadcastClient.broadcast(transaction: tx)
 
         // Persist the wallet state so the spent UTXOs are reflected.
@@ -599,7 +599,7 @@ extension BDKWalletService {
     /// UserDefaults key prefix scoped to the active network so that
     /// signet and mainnet full-scan states never collide.
     private static var fullScanKeyPrefix: String {
-        "bdk_full_scan_\(BDKNetworkConfig.networkName)_"
+        "bdk_full_scan_\(NetworkConfig.networkName)_"
     }
 
     /// Returns `true` when the wallet has never completed a full scan.
@@ -628,7 +628,7 @@ extension BDKWalletService {
     /// scoped to the active network (signet vs mainnet).
     static func walletDatabasePath(for id: UUID) -> String {
         let documentsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        return documentsDir.appendingPathComponent("wallet_\(id.uuidString)_\(BDKNetworkConfig.networkName).sqlite").path
+        return documentsDir.appendingPathComponent("wallet_\(id.uuidString)_\(NetworkConfig.networkName).sqlite").path
     }
 
     // MARK: - SLIP-0132 → BIP-32 conversion

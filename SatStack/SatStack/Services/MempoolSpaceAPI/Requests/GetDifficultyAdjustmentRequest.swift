@@ -48,7 +48,9 @@ struct GetDifficultyAdjustmentRequest: Requestable {
 
     typealias Response = DifficultyAdjustmentResponse
 
-    var baseURL: URL       { URL(string: BDKNetworkConfig.esploraURL)! }
+    /// Esplora API base URL (injected by `MempoolSpaceAPI`).
+    let baseURL: URL
+
     var path: String       { "/v1/difficulty-adjustment" }
     var method: HTTPMethod { .get }
 }

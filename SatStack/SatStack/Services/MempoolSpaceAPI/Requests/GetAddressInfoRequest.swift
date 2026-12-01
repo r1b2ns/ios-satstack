@@ -57,10 +57,12 @@ struct GetAddressInfoRequest: Requestable {
 
     typealias Response = AddressInfoResponse
 
+    /// Esplora API base URL (injected by `MempoolSpaceAPI`).
+    let baseURL: URL
+
     /// The Bitcoin address to look up.
     let address: String
 
-    var baseURL: URL       { URL(string: BDKNetworkConfig.esploraURL)! }
     var path: String       { "/address/\(address)" }
     var method: HTTPMethod { .get }
 }

@@ -194,7 +194,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         guard !address.isEmpty else { return nil }
         if Self.validateAddress(address) { return nil }
 
-        let networkName = BDKNetworkConfig.networkName
+        let networkName = NetworkConfig.networkName
         return "Invalid address for \(networkName)"
     }
 

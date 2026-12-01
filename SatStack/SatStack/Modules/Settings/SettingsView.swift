@@ -128,7 +128,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
                     Text("Network")
                         .font(.subheadline)
                         .fontWeight(.medium)
-                    Text(BDKNetworkConfig.networkName.capitalized)
+                    Text(NetworkConfig.networkName.capitalized)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

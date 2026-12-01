@@ -5,7 +5,7 @@ struct BuyMeACoffeeView: View {
 
     @State private var showCopiedFeedback = false
 
-    private let bitcoinAddress = BDKNetworkConfig.bitcoinAddress
+    private let bitcoinAddress = NetworkConfig.bitcoinAddress
 
     var body: some View {
         ScrollView {

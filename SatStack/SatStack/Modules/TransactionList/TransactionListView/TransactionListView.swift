@@ -145,7 +145,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
             Section(title) {
                 ForEach(transactions, id: \.txId) { transaction in
                     Button {
-                        guard let url = BDKNetworkConfig.transactionURL(txid: transaction.txId) else { return }
+                        guard let url = NetworkConfig.transactionURL(txid: transaction.txId) else { return }
                         openURL(url)
                     } label: {
                         buildTransactionRow(transaction)

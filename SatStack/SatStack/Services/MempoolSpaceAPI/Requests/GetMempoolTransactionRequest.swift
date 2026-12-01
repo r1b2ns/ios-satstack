@@ -67,10 +67,12 @@ struct GetMempoolTransactionRequest: Requestable {
 
     typealias Response = MempoolTransactionResponse
 
+    /// Esplora API base URL (injected by `MempoolSpaceAPI`).
+    let baseURL: URL
+
     /// Transaction ID to look up (64-character hex string).
     let txId: String
 
-    var baseURL: URL       { URL(string: BDKNetworkConfig.esploraURL)! }
     var path: String       { "/tx/\(txId)" }
     var method: HTTPMethod { .get }
 }

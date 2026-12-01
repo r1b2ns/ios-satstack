@@ -76,15 +76,15 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
         var endpoints: [NetworkEndpoint] = [
             NetworkEndpoint(
                 name: "Esplora API",
-                url: BDKNetworkConfig.esploraURL
+                url: NetworkConfig.esploraURL
             ),
             NetworkEndpoint(
                 name: "Electrum Server",
-                url: BDKNetworkConfig.electrumURL
+                url: "ssl://\(NetworkConfig.electrumHost)"
             ),
             NetworkEndpoint(
                 name: "Mempool Explorer",
-                url: BDKNetworkConfig.mempoolExplorerURL
+                url: NetworkConfig.mempoolExplorerURL
             )
         ]
 
