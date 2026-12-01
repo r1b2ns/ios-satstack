@@ -177,15 +177,22 @@ struct BDKWalletService: WalletServiceProtocol {
 
     // MARK: - fullScanWallet
 
-    /// Resets the full-scan flag so that `syncOrFullScan` treats the wallet as
-    /// never-scanned, then performs the sync (which will now be a full scan).
+    /// Always performs a full scan — never an incremental sync — and marks it completed
+    /// on success. The flag is reset first, so if the scan fails the next sync scans
+    /// fully again.
     /// Address wallets simply re-fetch from the mempool.space API.
     func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
         if wallet.isAddressWallet, let address = wallet.descriptor {
             return try await Self.syncAddressWallet(address: address)
         }
         Self.resetFullScanFlag(for: wallet.id)
-        return try await syncWallet(wallet, onProgress: onProgress)
+        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+        Log.print.info("[BDK] Starting forced full scan for wallet \(wallet.id.uuidString)")
+        try performFullScan(bdkWallet, persister: persister, walletId: wallet.id, onProgress: onProgress)
+        Self.markFullScanCompleted(for: wallet.id)
+        let balance = bdkWallet.balance().total.toSat()
+        let transactions = Self.extractTransactions(from: bdkWallet)
+        return (balance, transactions)
     }
 
     // MARK: - getReceiveAddress
@@ -426,10 +433,8 @@ extension BDKWalletService {
 
     // MARK: - Seed wallet
 
-    /// Loads (or creates) a full HD wallet from a BIP-39 mnemonic phrase.
-    ///
-    /// When `Wallet.load` fails (first run or corrupted database), a brand-new
-    /// BDK wallet is created and its initial state is persisted immediately.
+    /// Loads (or, when its database holds no wallet yet, creates) a full HD wallet
+    /// from a BIP-39 mnemonic phrase.
     func loadSeedWallet(for wallet: Wallet) throws -> (BitcoinDevKit.Wallet, Persister) {
         guard let phrase = wallet.mnemonicPhrase else {
             throw WalletServiceError.unknown("No mnemonic available for wallet \(wallet.id.uuidString).")
@@ -486,71 +491,104 @@ extension BDKWalletService {
 
     // MARK: - Address wallet
 
-    /// Loads (or creates) a single-address watch-only wallet using the `addr()` descriptor.
+    /// Loads (or, when its database holds no wallet yet, creates) a single-address
+    /// watch-only wallet using the `addr()` descriptor.
     func loadAddressWallet(for wallet: Wallet, address: String) throws -> (BitcoinDevKit.Wallet, Persister) {
         let descriptor = try Descriptor(descriptor: "addr(\(address))", network: BDKNetworkConfig.network)
-        let dbPath = Self.walletDatabasePath(for: wallet.id)
-        let persister = try Persister.newSqlite(path: dbPath)
 
-        do {
-            let bdkWallet = try BitcoinDevKit.Wallet.loadSingle(descriptor: descriptor, persister: persister)
-            Log.print.info("[BDK] Address wallet loaded from SQLite: \(wallet.id.uuidString)")
-            return (bdkWallet, persister)
-        } catch {
-            Log.print.warning("[BDK] Address wallet load failed for \(wallet.id.uuidString): \(error.localizedDescription). Creating new.")
-
-            try? FileManager.default.removeItem(atPath: dbPath)
-            let freshPersister = try Persister.newSqlite(path: dbPath)
-
-            let bdkWallet = try BitcoinDevKit.Wallet.createSingle(
-                descriptor: descriptor, network: BDKNetworkConfig.network, persister: freshPersister
-            )
-            _ = try bdkWallet.persist(persister: freshPersister)
+        let opened = try Self.openWalletDatabase(
+            walletId: wallet.id,
+            dbPath: Self.walletDatabasePath(for: wallet.id),
+            load: { try BitcoinDevKit.Wallet.loadSingle(descriptor: descriptor, persister: $0) },
+            create: {
+                try BitcoinDevKit.Wallet.createSingle(descriptor: descriptor, network: BDKNetworkConfig.network, persister: $0)
+            }
+        )
+        if opened.isNew {
             // addr() descriptors only support incremental sync, so mark
             // full scan as completed to prevent syncOrFullScan from attempting it.
             Self.markFullScanCompleted(for: wallet.id)
-            Log.print.info("[BDK] Fresh address wallet created: \(wallet.id.uuidString)")
-            return (bdkWallet, freshPersister)
         }
+        return (opened.wallet, opened.persister)
     }
 
     // MARK: - Shared dual-descriptor loader
 
-    /// Loads an existing dual-descriptor wallet from SQLite, or creates a fresh one
-    /// if the database is missing or corrupted.
+    /// Loads the dual-descriptor wallet stored in SQLite, or creates one when the
+    /// database does not exist yet or holds no wallet. A new wallet needs a full scan.
+    ///
+    /// - Parameter dbPath: Database location; defaults to the wallet's file in Documents.
     func loadOrCreateDualDescriptorWallet(
         walletId: UUID,
         externalDescriptor: Descriptor,
-        internalDescriptor: Descriptor
+        internalDescriptor: Descriptor,
+        dbPath: String? = nil
     ) throws -> (BitcoinDevKit.Wallet, Persister) {
-        let dbPath = Self.walletDatabasePath(for: walletId)
-        let persister = try Persister.newSqlite(path: dbPath)
-
-        do {
-            let bdkWallet = try BitcoinDevKit.Wallet.load(
-                descriptor: externalDescriptor,
-                changeDescriptor: internalDescriptor,
-                persister: persister
-            )
-            Log.print.info("[BDK] Wallet loaded from SQLite: \(walletId.uuidString)")
-            return (bdkWallet, persister)
-        } catch {
-            Log.print.warning("[BDK] Wallet.load failed for \(walletId.uuidString): \(error.localizedDescription). Creating new wallet.")
-
-            try? FileManager.default.removeItem(atPath: dbPath)
-            let freshPersister = try Persister.newSqlite(path: dbPath)
-
-            let bdkWallet = try BitcoinDevKit.Wallet(
-                descriptor: externalDescriptor,
-                changeDescriptor: internalDescriptor,
-                network: BDKNetworkConfig.network,
-                persister: freshPersister
-            )
-            _ = try bdkWallet.persist(persister: freshPersister)
+        let opened = try Self.openWalletDatabase(
+            walletId: walletId,
+            dbPath: dbPath ?? Self.walletDatabasePath(for: walletId),
+            load: {
+                try BitcoinDevKit.Wallet.load(
+                    descriptor: externalDescriptor,
+                    changeDescriptor: internalDescriptor,
+                    persister: $0
+                )
+            },
+            create: {
+                try BitcoinDevKit.Wallet(
+                    descriptor: externalDescriptor,
+                    changeDescriptor: internalDescriptor,
+                    network: BDKNetworkConfig.network,
+                    persister: $0
+                )
+            }
+        )
+        if opened.isNew {
             Self.resetFullScanFlag(for: walletId)
-            Log.print.info("[BDK] Fresh wallet created and persisted: \(walletId.uuidString)")
-            return (bdkWallet, freshPersister)
         }
+        return (opened.wallet, opened.persister)
+    }
+
+    /// Opens the wallet database at `dbPath` and loads the wallet stored in it.
+    ///
+    /// A new wallet is created only when the file does not exist, or exists but holds
+    /// no wallet (`LoadWithPersistError.CouldNotLoad`, e.g. after a crash right after
+    /// the file was created). Every other failure — a busy database during a concurrent
+    /// sync, an unreadable file, other descriptors — is thrown and the file is left
+    /// alone: replacing it would silently lose the wallet's revealed-address state.
+    static func openWalletDatabase(
+        walletId: UUID,
+        dbPath: String,
+        load: (Persister) throws -> BitcoinDevKit.Wallet,
+        create: (Persister) throws -> BitcoinDevKit.Wallet
+    ) throws -> (wallet: BitcoinDevKit.Wallet, persister: Persister, isNew: Bool) {
+        let databaseExists = FileManager.default.fileExists(atPath: dbPath)
+
+        let persister: Persister
+        do {
+            persister = try Persister.newSqlite(path: dbPath)
+        } catch {
+            Log.print.error("[BDK] Wallet database could not be opened for \(walletId.uuidString): \(error.localizedDescription)")
+            throw WalletServiceError.walletDatabaseUnavailable(error.localizedDescription)
+        }
+
+        if databaseExists {
+            do {
+                let bdkWallet = try load(persister)
+                Log.print.info("[BDK] Wallet loaded from SQLite: \(walletId.uuidString)")
+                return (bdkWallet, persister, false)
+            } catch LoadWithPersistError.CouldNotLoad {
+                Log.print.warning("[BDK] Wallet database for \(walletId.uuidString) holds no wallet yet. Creating one.")
+            } catch {
+                Log.print.error("[BDK] Wallet load failed for \(walletId.uuidString): \(error.localizedDescription)")
+                throw WalletServiceError.walletDatabaseUnavailable(error.localizedDescription)
+            }
+        }
+
+        let bdkWallet = try create(persister)
+        _ = try bdkWallet.persist(persister: persister)
+        Log.print.info("[BDK] New wallet created and persisted: \(walletId.uuidString)")
+        return (bdkWallet, persister, true)
     }
 
     // MARK: - Broadcast checks
@@ -711,18 +749,20 @@ extension BDKWalletService {
     }
 
     /// Persists the fact that the given wallet has completed its initial full scan.
+    ///
+    /// Written synchronously (`UserDefaults` is thread-safe) so the very next
+    /// `needsFullScan` call already sees it.
     static func markFullScanCompleted(for walletId: UUID) {
-        Task { @MainActor in
-            UserDefaults.standard.set(true, forKey: "\(fullScanKeyPrefix)\(walletId.uuidString)")
-        }
+        UserDefaults.standard.set(true, forKey: "\(fullScanKeyPrefix)\(walletId.uuidString)")
         Log.print.info("[BDK] Full scan state saved for wallet \(walletId.uuidString)")
     }
 
     /// Resets the full-scan flag so the next sync performs a full scan.
+    ///
+    /// Written synchronously, so a sync that starts right after this call cannot read
+    /// a stale "full scan done" and run an incremental sync on a fresh wallet.
     static func resetFullScanFlag(for walletId: UUID) {
-        Task { @MainActor in
-            UserDefaults.standard.removeObject(forKey: "\(fullScanKeyPrefix)\(walletId.uuidString)")
-        }
+        UserDefaults.standard.removeObject(forKey: "\(fullScanKeyPrefix)\(walletId.uuidString)")
         Log.print.info("[BDK] Full scan flag reset for wallet \(walletId.uuidString)")
     }
 

@@ -110,6 +110,17 @@
         }
       }
     },
+    "The wallet's local data could not be opened, so it was left unchanged. Try again in a moment. (%@)" : {
+      "comment" : "WalletServiceError.walletDatabaseUnavailable — the wallet's SQLite database exists but could not be opened; %@ = underlying reason",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível abrir os dados locais da carteira, então eles não foram alterados. Tente novamente em instantes. (%@)"
+          }
+        }
+      }
+    },
     "This wallet has no seed phrase or descriptor to store." : {
       "comment" : "WalletPersistenceError.missingSecret — a new wallet has nothing to store in the Keychain",
       "localizations" : {

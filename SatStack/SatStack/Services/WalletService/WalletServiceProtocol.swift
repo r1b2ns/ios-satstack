@@ -126,6 +126,10 @@ enum WalletServiceError: LocalizedError {
     /// so the reviewed transaction can no longer be sent as is.
     case staleTransaction
 
+    /// The wallet's local database exists but could not be opened (e.g. it is busy or
+    /// belongs to other descriptors). It is left untouched.
+    case walletDatabaseUnavailable(String)
+
     /// A generic failure with an underlying reason.
     case unknown(String)
 
@@ -140,6 +144,8 @@ enum WalletServiceError: LocalizedError {
             return String(localized: "The amount is too small to send. Bitcoin nodes do not relay outputs this small.")
         case .staleTransaction:
             return String(localized: "Your wallet changed after this transaction was reviewed. Go back and review it again.")
+        case .walletDatabaseUnavailable(let reason):
+            return String(localized: "The wallet's local data could not be opened, so it was left unchanged. Try again in a moment. (\(reason))")
         case .unknown(let reason):             return "Wallet service error: \(reason)"
         }
     }
