@@ -116,30 +116,167 @@ final class SendBitcoinViewModelTests: XCTestCase {
         XCTAssertTrue(sut.isInsufficientFundsWithFee)
     }
 
-    // MARK: - Broadcast
+    // MARK: - Prepare
 
-    func test_broadcast_satsFormat_sendsTheTypedSats() async {
+    func test_prepare_satsFormat_buildsTheTypedSats() async {
         let sut = makeSUT(format: .sats)
         sut.uiState.amountText = "58"
 
-        await sut.broadcastTransaction()
+        let isReady = await sut.prepareTransaction()
 
-        XCTAssertEqual(walletService.broadcastCalls.map(\.amountSats), [58])
-        XCTAssertEqual(walletService.broadcastCalls.first?.feeRateSatVB, 5)
+        XCTAssertTrue(isReady)
+        XCTAssertEqual(walletService.prepareCalls.map(\.amountSats), [58])
+        XCTAssertEqual(walletService.prepareCalls.first?.feeRateSatVB, 5)
+        XCTAssertEqual(walletService.prepareCalls.first?.address, Self.recipient)
+        XCTAssertEqual(sut.uiState.preparedTransaction?.amountSats, 58)
     }
 
-    func test_broadcast_bitcoinFormat_sendsExactSats() async {
+    func test_prepare_bitcoinFormat_buildsExactSats() async {
         let sut = makeSUT(format: .bitcoin)
         sut.uiState.amountText = "0.29"
 
+        await sut.prepareTransaction()
+
+        XCTAssertEqual(walletService.prepareCalls.map(\.amountSats), [29_000_000])
+    }
+
+    func test_prepare_invalidAmount_doesNotCallService() async {
+        let sut = makeSUT(format: .bitcoin)
+        sut.uiState.amountText = "0.123456789"
+
+        let isReady = await sut.prepareTransaction()
+
+        XCTAssertFalse(isReady)
+        XCTAssertTrue(walletService.prepareCalls.isEmpty)
+    }
+
+    func test_prepare_failure_showsErrorAndKeepsNothingToSend() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+        walletService.prepareResult = .failure(
+            WalletServiceError.insufficientFunds(neededSats: 2_000, availableSats: 1_500)
+        )
+
+        let isReady = await sut.prepareTransaction()
+
+        XCTAssertFalse(isReady)
+        XCTAssertTrue(sut.uiState.isPreparationError)
+        XCTAssertNotNil(sut.uiState.errorMessage)
+        XCTAssertNil(sut.uiState.preparedTransaction)
+        XCTAssertFalse(sut.isSendEnabled)
+    }
+
+    func test_prepare_resetsHighFeeAcknowledgement() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+        sut.uiState.isHighFeeAcknowledged = true
+
+        await sut.prepareTransaction()
+
+        XCTAssertFalse(sut.uiState.isHighFeeAcknowledged)
+    }
+
+    // MARK: - Fee sanity check
+
+    private func prepared(amountSats: UInt64, feeSats: UInt64, vsize: UInt64 = 141) -> PreparedTransaction {
+        PreparedTransaction(
+            walletId: UUID(),
+            recipientAddress: Self.recipient,
+            amountSats: amountSats,
+            feeSats: feeSats,
+            vsize: vsize,
+            requestedFeeRateSatVB: 5,
+            psbtBase64: "psbt"
+        )
+    }
+
+    func test_feeWarnings_normalFee_isEmpty() {
+        let warnings = SendBitcoinViewModel.feeWarnings(
+            for: prepared(amountSats: 100_000, feeSats: 705),
+            fastestFeeRate: 10
+        )
+        XCTAssertEqual(warnings, [])
+    }
+
+    func test_feeWarnings_feeAtLeastHalfTheAmount() {
+        XCTAssertEqual(
+            SendBitcoinViewModel.feeWarnings(for: prepared(amountSats: 1_410, feeSats: 705), fastestFeeRate: 10),
+            [.feeHighRelativeToAmount]
+        )
+        XCTAssertEqual(
+            SendBitcoinViewModel.feeWarnings(for: prepared(amountSats: 1_411, feeSats: 705), fastestFeeRate: 10),
+            []
+        )
+    }
+
+    func test_feeWarnings_manySmallInputs_feeAboveAmount() {
+        // 40 inputs ≈ 2,800 vB at 5 sat/vB: the real fee is ~20× the 140 vB estimate.
+        let warnings = SendBitcoinViewModel.feeWarnings(
+            for: prepared(amountSats: 10_000, feeSats: 14_000, vsize: 2_800),
+            fastestFeeRate: 10
+        )
+        XCTAssertEqual(warnings, [.feeHighRelativeToAmount])
+    }
+
+    func test_feeWarnings_rateMoreThanTwiceTheFastest() {
+        // 21 sat/vB effective vs. 10 sat/vB fastest.
+        let warnings = SendBitcoinViewModel.feeWarnings(
+            for: prepared(amountSats: 1_000_000, feeSats: 2_961),
+            fastestFeeRate: 10
+        )
+        XCTAssertEqual(warnings, [.feeRateFarAboveFastest(fastestSatVB: 10)])
+
+        // Exactly twice the fastest rate is still accepted.
+        XCTAssertEqual(
+            SendBitcoinViewModel.feeWarnings(for: prepared(amountSats: 1_000_000, feeSats: 2_820), fastestFeeRate: 10),
+            []
+        )
+    }
+
+    // MARK: - Broadcast
+
+    func test_broadcast_sendsThePreparedTransactionUnchanged() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "100000"
+        await sut.prepareTransaction()
+        let reviewed = sut.uiState.preparedTransaction
+
         await sut.broadcastTransaction()
 
-        XCTAssertEqual(walletService.broadcastCalls.map(\.amountSats), [29_000_000])
+        XCTAssertNotNil(reviewed)
+        XCTAssertEqual(walletService.broadcastCalls, reviewed.map { [$0] })
+        XCTAssertEqual(sut.uiState.broadcastTxId, "spy_txid")
+    }
+
+    func test_broadcast_withoutPreparedTransaction_doesNothing() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+
+        await sut.broadcastTransaction()
+
+        XCTAssertTrue(walletService.broadcastCalls.isEmpty)
+    }
+
+    func test_broadcast_highFeeNotAcknowledged_isBlocked() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+        sut.uiState.preparedTransaction = prepared(amountSats: 1_000, feeSats: 705)
+        XCTAssertFalse(sut.isSendEnabled)
+
+        await sut.broadcastTransaction()
+        XCTAssertTrue(walletService.broadcastCalls.isEmpty)
+
+        sut.uiState.isHighFeeAcknowledged = true
+        XCTAssertTrue(sut.isSendEnabled)
+
+        await sut.broadcastTransaction()
+        XCTAssertEqual(walletService.broadcastCalls.count, 1)
     }
 
     func test_broadcast_doubleTap_broadcastsOnce() async {
         let sut = makeSUT(format: .sats)
-        sut.uiState.amountText = "1000"
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
         walletService.broadcastDelayNanoseconds = 200_000_000
 
         async let first: Void = sut.broadcastTransaction()
@@ -153,7 +290,8 @@ final class SendBitcoinViewModelTests: XCTestCase {
 
     func test_broadcast_whileBroadcasting_isIgnored() async {
         let sut = makeSUT(format: .sats)
-        sut.uiState.amountText = "1000"
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
         sut.uiState.isBroadcasting = true
 
         await sut.broadcastTransaction()
@@ -163,32 +301,28 @@ final class SendBitcoinViewModelTests: XCTestCase {
 
     func test_broadcast_afterSuccess_neverSendsAgain() async {
         let sut = makeSUT(format: .sats)
-        sut.uiState.amountText = "1000"
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
 
         await sut.broadcastTransaction()
         await sut.broadcastTransaction()
+        let preparedAgain = await sut.prepareTransaction()
 
         XCTAssertEqual(walletService.broadcastCalls.count, 1)
+        XCTAssertFalse(preparedAgain)
     }
 
     func test_broadcast_failure_allowsRetryAndShowsError() async {
         let sut = makeSUT(format: .sats)
-        sut.uiState.amountText = "1000"
-        walletService.broadcastResult = .failure(WalletServiceError.broadcastFailed("rejected"))
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
+        walletService.broadcastResult = .failure(WalletServiceError.staleTransaction)
 
         await sut.broadcastTransaction()
 
         XCTAssertTrue(sut.uiState.isBroadcastError)
         XCTAssertNil(sut.uiState.broadcastTxId)
         XCTAssertFalse(sut.uiState.isBroadcasting)
-    }
-
-    func test_broadcast_invalidAmount_doesNotCallService() async {
-        let sut = makeSUT(format: .bitcoin)
-        sut.uiState.amountText = "0.123456789"
-
-        await sut.broadcastTransaction()
-
-        XCTAssertTrue(walletService.broadcastCalls.isEmpty)
+        XCTAssertTrue(sut.isSendEnabled)
     }
 }

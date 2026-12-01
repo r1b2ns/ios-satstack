@@ -37,6 +37,27 @@ enum FeeOption: String, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - FeeWarning
+
+/// Why the real fee of a prepared transaction needs an explicit extra confirmation.
+enum FeeWarning: Equatable {
+
+    /// The fee is at least half of the amount being sent.
+    case feeHighRelativeToAmount
+
+    /// The effective fee rate is more than twice the current "fast" estimate.
+    case feeRateFarAboveFastest(fastestSatVB: Int)
+
+    var message: String {
+        switch self {
+        case .feeHighRelativeToAmount:
+            return String(localized: "The network fee is at least half of the amount you are sending.")
+        case .feeRateFarAboveFastest(let fastest):
+            return String(localized: "The fee rate is more than twice the current fast rate (\(fastest) sat/vB). Paying more will not confirm it faster.")
+        }
+    }
+}
+
 // MARK: - SendBitcoinUiState
 
 /// Holds all UI-related state for the Send Bitcoin screen.
@@ -66,7 +87,19 @@ struct SendBitcoinUiState {
     /// Controls whether the fee explanation sheet is presented.
     var isPresentingFeeInfo: Bool = false
 
-    /// True while a transaction is being built, signed, and broadcast.
+    /// The built transaction under review — its real fee and size — or `nil` before review.
+    var preparedTransaction: PreparedTransaction? = nil
+
+    /// True while the transaction is being built for review.
+    var isPreparing: Bool = false
+
+    /// True when building the transaction failed and an error alert should be shown.
+    var isPreparationError: Bool = false
+
+    /// True once the user explicitly accepted an unusually high fee on the review screen.
+    var isHighFeeAcknowledged: Bool = false
+
+    /// True while the reviewed transaction is being signed and broadcast.
     var isBroadcasting: Bool = false
 
     /// The txid returned after a successful broadcast, or `nil`.
@@ -122,7 +155,20 @@ protocol SendBitcoinViewModelProtocol: ObservableObject {
     /// True when amount + selected fee exceeds the wallet's available balance.
     var isInsufficientFundsWithFee: Bool { get }
 
-    /// Builds, signs, and broadcasts the composed transaction via BDK.
+    /// Builds the composed transaction (without signing it) so the review screen can show
+    /// its real fee. Stores it in `uiState.preparedTransaction`.
+    /// - Returns: `true` when the transaction is ready to be reviewed.
+    @discardableResult
+    func prepareTransaction() async -> Bool
+
+    /// Reasons the reviewed fee is unusually high; empty when it looks normal.
+    var feeWarnings: [FeeWarning] { get }
+
+    /// True when the reviewed transaction can be sent: it exists, nothing is in flight,
+    /// and any unusually high fee has been explicitly acknowledged.
+    var isSendEnabled: Bool { get }
+
+    /// Signs and broadcasts the reviewed transaction, unchanged.
     func broadcastTransaction() async
 }
 
@@ -141,8 +187,19 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     private let locale: Locale
 
     /// Average transaction size in virtual bytes for a typical
-    /// single-input, two-output (P2WPKH) transaction.
+    /// single-input, two-output (P2WPKH) transaction. Only used for the form's
+    /// estimates; the review screen shows the real fee of the built transaction.
     private let estimatedTxSizeVB: Int = 140
+
+    /// A fee of at least this fraction of the amount needs explicit confirmation: paying
+    /// half of a payment to miners is almost never intended — it usually means many small
+    /// UTXOs are being spent or the payment is dust-sized.
+    static let highFeeToAmountRatio: Double = 0.5
+
+    /// An effective fee rate above this multiple of the current "fast" estimate needs
+    /// explicit confirmation: it buys no faster confirmation (e.g. dust change was
+    /// added to the fee, or the estimate moved since the form was filled).
+    static let highFeeRateMultiplier: Double = 2
 
     /// `@MainActor` because it falls back to the main-actor-isolated `LiveActivityManager.shared`.
     /// - Parameters:
@@ -282,6 +339,68 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         String(format: "%.8f", wallet.balanceBTC)
     }
 
+    // MARK: - Prepare (review)
+
+    @MainActor
+    @discardableResult
+    func prepareTransaction() async -> Bool {
+        guard !uiState.isPreparing, !uiState.isBroadcasting, uiState.broadcastTxId == nil,
+              isFormValid,
+              let amountSats,
+              let selectedFee = uiState.selectedFee,
+              let rate = feeRate(for: selectedFee) else { return false }
+
+        uiState.isPreparing = true
+        uiState.preparedTransaction = nil
+        uiState.isHighFeeAcknowledged = false
+        defer { uiState.isPreparing = false }
+
+        do {
+            let prepared = try await walletService.prepareTransaction(
+                from: wallet,
+                to: uiState.address,
+                amountSats: amountSats,
+                feeRateSatVB: UInt64(clamping: rate)
+            )
+            Log.print.info("[SendBitcoin] Transaction prepared: fee \(prepared.feeSats) sats, \(prepared.vsize) vB")
+            uiState.preparedTransaction = prepared
+            return true
+        } catch {
+            Log.print.error("[SendBitcoin] Could not prepare transaction: \(error.localizedDescription)")
+            uiState.errorMessage = error.localizedDescription
+            uiState.isPreparationError = true
+            return false
+        }
+    }
+
+    // MARK: - Fee sanity check
+
+    var feeWarnings: [FeeWarning] {
+        guard let prepared = uiState.preparedTransaction else { return [] }
+        return Self.feeWarnings(for: prepared, fastestFeeRate: uiState.recommendedFees?.fastestFee)
+    }
+
+    /// Flags a prepared transaction whose real fee is unusually high.
+    /// See `highFeeToAmountRatio` and `highFeeRateMultiplier` for the thresholds.
+    static func feeWarnings(for prepared: PreparedTransaction, fastestFeeRate: Int?) -> [FeeWarning] {
+        var warnings: [FeeWarning] = []
+        if Double(prepared.feeSats) >= Double(prepared.amountSats) * highFeeToAmountRatio {
+            warnings.append(.feeHighRelativeToAmount)
+        }
+        if let fastest = fastestFeeRate,
+           prepared.effectiveFeeRateSatVB > Double(max(fastest, 1)) * highFeeRateMultiplier {
+            warnings.append(.feeRateFarAboveFastest(fastestSatVB: fastest))
+        }
+        return warnings
+    }
+
+    var isSendEnabled: Bool {
+        uiState.preparedTransaction != nil
+            && !uiState.isBroadcasting
+            && uiState.broadcastTxId == nil
+            && (feeWarnings.isEmpty || uiState.isHighFeeAcknowledged)
+    }
+
     // MARK: - Broadcast
 
     @MainActor
@@ -292,20 +411,17 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
             Log.print.warning("[SendBitcoin] Ignoring broadcast request: one is already in flight or done.")
             return
         }
-        guard let amountSats, amountSats > 0,
-              let selectedFee = uiState.selectedFee,
-              let rate = feeRate(for: selectedFee) else { return }
+        guard let prepared = uiState.preparedTransaction else { return }
+        guard feeWarnings.isEmpty || uiState.isHighFeeAcknowledged else {
+            Log.print.warning("[SendBitcoin] Unusually high fee was not acknowledged; not sending.")
+            return
+        }
 
         uiState.isBroadcasting = true
         defer { uiState.isBroadcasting = false }
 
         do {
-            let txid = try await walletService.broadcastTransaction(
-                from: wallet,
-                to: uiState.address,
-                amountSats: amountSats,
-                feeRateSatVB: UInt64(rate)
-            )
+            let txid = try await walletService.signAndBroadcast(prepared, from: wallet)
             Log.print.info("[SendBitcoin] Transaction broadcast successfully: \(txid)")
             uiState.broadcastTxId = txid
             await startMonitoring(txId: txid)

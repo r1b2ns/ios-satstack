@@ -3,30 +3,37 @@ import Foundation
 
 /// `WalletServiceProtocol` test double for the send flow.
 ///
-/// Every non-send method delegates to `MockWalletService`; the send method records
-/// its arguments and returns `broadcastResult`, optionally after `broadcastDelay`
-/// so tests can exercise re-entrancy.
+/// Every non-send method delegates to `MockWalletService`; the send methods record
+/// their arguments and return `prepareResult` / `broadcastResult`, the latter optionally
+/// after `broadcastDelayNanoseconds` so tests can exercise re-entrancy.
 final class SpyWalletService: WalletServiceProtocol {
 
     // MARK: - Configuration
 
-    /// Value returned (or error thrown) by `broadcastTransaction`.
+    /// Value returned (or error thrown) by `prepareTransaction`.
+    /// `nil` builds a 141 vB transaction paying exactly the requested rate.
+    var prepareResult: Result<PreparedTransaction, Error>?
+
+    /// Value returned (or error thrown) by `signAndBroadcast`.
     var broadcastResult: Result<String, Error> = .success("spy_txid")
 
-    /// Suspension applied inside `broadcastTransaction` before it returns.
+    /// Suspension applied inside `signAndBroadcast` before it returns.
     var broadcastDelayNanoseconds: UInt64 = 0
 
     // MARK: - Capture
 
-    struct BroadcastCall: Equatable {
+    struct PrepareCall: Equatable {
         let walletId: UUID
         let address: String
         let amountSats: UInt64
         let feeRateSatVB: UInt64
     }
 
-    /// Arguments of every `broadcastTransaction` call, in order.
-    private(set) var broadcastCalls: [BroadcastCall] = []
+    /// Arguments of every `prepareTransaction` call, in order.
+    private(set) var prepareCalls: [PrepareCall] = []
+
+    /// Every transaction handed to `signAndBroadcast`, in order.
+    private(set) var broadcastCalls: [PreparedTransaction] = []
 
     private let mock = MockWalletService()
 
@@ -60,18 +67,34 @@ final class SpyWalletService: WalletServiceProtocol {
         try await mock.getReceiveAddress(for: wallet)
     }
 
-    func broadcastTransaction(
+    func prepareTransaction(
         from wallet: Wallet,
         to address: String,
         amountSats: UInt64,
         feeRateSatVB: UInt64
-    ) async throws -> String {
-        broadcastCalls.append(BroadcastCall(
+    ) async throws -> PreparedTransaction {
+        prepareCalls.append(PrepareCall(
             walletId: wallet.id,
             address: address,
             amountSats: amountSats,
             feeRateSatVB: feeRateSatVB
         ))
+        if let prepareResult {
+            return try prepareResult.get()
+        }
+        return PreparedTransaction(
+            walletId: wallet.id,
+            recipientAddress: address,
+            amountSats: amountSats,
+            feeSats: feeRateSatVB * 141,
+            vsize: 141,
+            requestedFeeRateSatVB: feeRateSatVB,
+            psbtBase64: "spy_psbt"
+        )
+    }
+
+    func signAndBroadcast(_ transaction: PreparedTransaction, from wallet: Wallet) async throws -> String {
+        broadcastCalls.append(transaction)
         if broadcastDelayNanoseconds > 0 {
             try await Task.sleep(nanoseconds: broadcastDelayNanoseconds)
         }

@@ -139,15 +139,33 @@ struct MockWalletService: WalletServiceProtocol {
         return "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
     }
 
-    // MARK: - broadcastTransaction
+    // MARK: - prepareTransaction
 
-    /// Simulates a successful transaction broadcast, returning a fake txid.
-    func broadcastTransaction(
+    /// Simulates building a typical one-input, two-output P2WPKH transaction (141 vB)
+    /// paying exactly the requested fee rate.
+    func prepareTransaction(
         from wallet: Wallet,
         to address: String,
         amountSats: UInt64,
         feeRateSatVB: UInt64
-    ) async throws -> String {
+    ) async throws -> PreparedTransaction {
+        try await simulateDelay()
+        let vsize: UInt64 = 141
+        return PreparedTransaction(
+            walletId: wallet.id,
+            recipientAddress: address,
+            amountSats: amountSats,
+            feeSats: feeRateSatVB * vsize,
+            vsize: vsize,
+            requestedFeeRateSatVB: feeRateSatVB,
+            psbtBase64: "mock_psbt"
+        )
+    }
+
+    // MARK: - signAndBroadcast
+
+    /// Simulates a successful transaction broadcast, returning a fake txid.
+    func signAndBroadcast(_ transaction: PreparedTransaction, from wallet: Wallet) async throws -> String {
         try await simulateDelay()
         return "mock_txid_\(UUID().uuidString.prefix(8))"
     }

@@ -2,10 +2,11 @@ import SwiftUI
 
 // MARK: - ReviewTransactionView
 
-/// Read-only summary of the composed Bitcoin transaction before broadcasting.
+/// Read-only summary of the built transaction before it is signed and broadcast.
 ///
-/// Shows recipient address, amount, network fee breakdown, and total cost.
-/// The "Send" button is a placeholder until BDK transaction signing is wired up.
+/// Every value comes from `uiState.preparedTransaction` — the transaction that "Send"
+/// signs and broadcasts unchanged — so the fee shown is the fee paid. An unusually high
+/// fee must be explicitly acknowledged before "Send" is enabled.
 struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     @ObservedObject var viewModel: ViewModel
@@ -49,6 +50,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 buildAmountCard()
                 buildFeeCard()
                 buildTotalCard()
+                buildHighFeeWarningCard()
                 buildConfirmationHint()
             }
             .padding(.horizontal, 20)
@@ -60,7 +62,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     private func buildRecipientCard() -> some View {
         buildCard(title: "To") {
-            Text(viewModel.uiState.address)
+            Text(viewModel.uiState.preparedTransaction?.recipientAddress ?? "—")
                 .font(.system(.subheadline, design: .monospaced))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
@@ -86,14 +88,18 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
                         label: "Speed",
                         value: "\(option.title) · \(option.estimatedTime)"
                     )
+                }
+                if let prepared = viewModel.uiState.preparedTransaction {
                     buildRow(
                         label: "Rate",
-                        value: feeRateText(for: option)
+                        value: "\(prepared.effectiveFeeRateSatVB.formatted(.number.precision(.fractionLength(1)))) sat/vB"
+                    )
+                    buildRow(
+                        label: String(localized: "Size"),
+                        value: "\(prepared.vsize) vB"
                     )
                     buildDivider()
-                    if let feeSats = viewModel.estimatedFeeSats(for: option) {
-                        buildBalanceRow(label: "Fee", sats: UInt64(feeSats))
-                    }
+                    buildBalanceRow(label: "Fee", sats: prepared.feeSats)
                 }
             }
         }
@@ -108,6 +114,39 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 sats: totalSats,
                 bold: true
             )
+        }
+    }
+
+    // MARK: - High fee warning
+
+    /// Lists why the fee is unusually high and asks for an explicit acknowledgement,
+    /// without which "Send" stays disabled.
+    @ViewBuilder
+    private func buildHighFeeWarningCard() -> some View {
+        let warnings = viewModel.feeWarnings
+        if !warnings.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Unusually high fee", systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.orange)
+
+                ForEach(warnings, id: \.message) { warning in
+                    Text(warning.message)
+                        .font(.footnote)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Toggle("I understand and want to pay this fee", isOn: $viewModel.uiState.isHighFeeAcknowledged)
+                    .font(.footnote)
+                    .tint(.orange)
+                    .disabled(viewModel.uiState.isBroadcasting)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -158,11 +197,11 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(Color.blue)
+            .background(viewModel.isSendEnabled ? Color.blue : Color.blue.opacity(0.4))
             .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .disabled(viewModel.uiState.isBroadcasting)
+        .disabled(!viewModel.isSendEnabled)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
@@ -225,21 +264,14 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     // MARK: - Computed display values
 
-    /// The entered amount in satoshis, parsed exactly by the view model.
+    /// The reviewed amount in satoshis.
     private var amountSats: UInt64 {
-        viewModel.amountSats ?? 0
+        viewModel.uiState.preparedTransaction?.amountSats ?? 0
     }
 
-    /// Total cost (amount + estimated fee) in satoshis.
+    /// Total cost (amount + real fee) in satoshis.
     private var totalSats: UInt64 {
-        guard let option = viewModel.uiState.selectedFee,
-              let feeSats = viewModel.estimatedFeeSats(for: option) else { return amountSats }
-        return amountSats + UInt64(feeSats)
-    }
-
-    private func feeRateText(for option: FeeOption) -> String {
-        guard let rate = viewModel.feeRate(for: option) else { return "—" }
-        return "\(rate) sat/vB"
+        viewModel.uiState.preparedTransaction?.totalSats ?? 0
     }
 
     // MARK: - Balance row

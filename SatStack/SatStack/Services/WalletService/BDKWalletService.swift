@@ -199,46 +199,91 @@ struct BDKWalletService: WalletServiceProtocol {
         return address
     }
 
-    // MARK: - broadcastTransaction
+    // MARK: - prepareTransaction
 
-    func broadcastTransaction(
+    func prepareTransaction(
         from wallet: Wallet,
         to address: String,
         amountSats: UInt64,
         feeRateSatVB: UInt64
-    ) async throws -> String {
+    ) async throws -> PreparedTransaction {
         guard wallet.mnemonicPhrase != nil else {
             throw WalletServiceError.broadcastFailed("Watch-only wallets cannot sign transactions.")
         }
 
-        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+        // Never persisted here: the change address revealed by TxBuilder is only saved
+        // once the transaction is actually broadcast (see `signAndBroadcast`).
+        let (bdkWallet, _) = try loadBDKWallet(for: wallet)
 
-        // Parse the recipient address and build the transaction.
         let recipientAddress = try Address(address: address, network: BDKNetworkConfig.network)
-        let script = recipientAddress.scriptPubkey()
-        let amount = Amount.fromSat(satoshi: amountSats)
         let rate = try FeeRate.fromSatPerVb(satVb: feeRateSatVB)
 
-        let psbt = try TxBuilder()
-            .addRecipient(script: script, amount: amount)
-            .feeRate(feeRate: rate)
-            .finish(wallet: bdkWallet)
+        let psbt: Psbt
+        do {
+            psbt = try TxBuilder()
+                .addRecipient(script: recipientAddress.scriptPubkey(), amount: Amount.fromSat(satoshi: amountSats))
+                .feeRate(feeRate: rate)
+                .finish(wallet: bdkWallet)
+        } catch CreateTxError.InsufficientFunds(let needed, let available) {
+            throw WalletServiceError.insufficientFunds(neededSats: needed, availableSats: available)
+        } catch CreateTxError.OutputBelowDustLimit(_) {
+            throw WalletServiceError.amountBelowDustLimit
+        }
 
-        // Sign the transaction.
+        // Coin selection is done, so the fee (inputs − outputs) is final.
+        let feeSats = try psbt.fee()
+        let unsignedPsbt = psbt.serialize()
+
+        // The size depends on the signatures. Measure it on a throwaway signed copy that
+        // never leaves this method; `signAndBroadcast` signs the unsigned original again.
+        let sizeProbe = try Psbt(psbtBase64: unsignedPsbt)
+        guard try bdkWallet.sign(psbt: sizeProbe) else {
+            throw WalletServiceError.broadcastFailed("Transaction signing failed — wallet may lack a private key.")
+        }
+        let vsize = try sizeProbe.extractTx().vsize()
+
+        Log.print.info("[BDK] Transaction prepared: \(amountSats) sats + fee \(feeSats) sats, \(vsize) vB")
+        return PreparedTransaction(
+            walletId: wallet.id,
+            recipientAddress: address,
+            amountSats: amountSats,
+            feeSats: feeSats,
+            vsize: vsize,
+            requestedFeeRateSatVB: feeRateSatVB,
+            psbtBase64: unsignedPsbt
+        )
+    }
+
+    // MARK: - signAndBroadcast
+
+    func signAndBroadcast(_ transaction: PreparedTransaction, from wallet: Wallet) async throws -> String {
+        guard wallet.mnemonicPhrase != nil else {
+            throw WalletServiceError.broadcastFailed("Watch-only wallets cannot sign transactions.")
+        }
+        guard transaction.walletId == wallet.id else {
+            throw WalletServiceError.staleTransaction
+        }
+
+        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+        let psbt = try Psbt(psbtBase64: transaction.psbtBase64)
+
+        // The fee the user approved is the fee that gets paid — nothing else is sent.
+        guard try psbt.fee() == transaction.feeSats else {
+            throw WalletServiceError.staleTransaction
+        }
+
         let signed = try bdkWallet.sign(psbt: psbt)
         guard signed else {
             throw WalletServiceError.broadcastFailed("Transaction signing failed — wallet may lack a private key.")
         }
-
-        // Extract the final transaction and broadcast via Esplora (HTTP).
-        // ElectrumClient does not expose a broadcast method in BDK Swift,
-        // so we always use the Esplora endpoint for broadcasting.
         let tx = try psbt.extractTx()
-        let txid = tx.computeTxid()
+        try Self.verify(tx, matches: transaction, in: bdkWallet)
 
+        // Broadcast via Esplora (HTTP). ElectrumClient does not expose a broadcast
+        // method in BDK Swift, so we always use the Esplora endpoint for broadcasting.
+        let txidString = tx.computeTxid().description
         let broadcastClient = EsploraClient(url: NetworkConfig.esploraURL)
         try broadcastClient.broadcast(transaction: tx)
-        let txidString = txid.description
         Log.print.info("[BDK] Transaction broadcast successfully: \(txidString)")
 
         // From here on the transaction is on the network: nothing below may throw,
@@ -506,6 +551,36 @@ extension BDKWalletService {
             Log.print.info("[BDK] Fresh wallet created and persisted: \(walletId.uuidString)")
             return (bdkWallet, freshPersister)
         }
+    }
+
+    // MARK: - Broadcast checks
+
+    /// Throws `WalletServiceError.staleTransaction` unless `tx` still pays the reviewed
+    /// amount to the reviewed address and spends only coins the wallet still considers
+    /// unspent — otherwise it would conflict with (or replace) another send.
+    static func verify(
+        _ tx: BitcoinDevKit.Transaction,
+        matches prepared: PreparedTransaction,
+        in bdkWallet: BitcoinDevKit.Wallet
+    ) throws {
+        let recipientScript = try Address(address: prepared.recipientAddress, network: BDKNetworkConfig.network)
+            .scriptPubkey()
+            .toBytes()
+        let paysRecipient = tx.output().contains {
+            $0.scriptPubkey.toBytes() == recipientScript && $0.value.toSat() == prepared.amountSats
+        }
+
+        let unspent = Set(bdkWallet.listUnspent().map { outpointKey($0.outpoint) })
+        let spendsOnlyUnspentCoins = tx.input().allSatisfy { unspent.contains(outpointKey($0.previousOutput)) }
+
+        guard paysRecipient, spendsOnlyUnspentCoins else {
+            Log.print.warning("[BDK] Reviewed transaction is stale (paysRecipient: \(paysRecipient), inputsUnspent: \(spendsOnlyUnspentCoins))")
+            throw WalletServiceError.staleTransaction
+        }
+    }
+
+    private static func outpointKey(_ outpoint: OutPoint) -> String {
+        "\(outpoint.txid.description):\(outpoint.vout)"
     }
 
     // MARK: - Broadcast bookkeeping

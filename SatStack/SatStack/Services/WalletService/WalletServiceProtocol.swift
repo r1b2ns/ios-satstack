@@ -63,6 +63,45 @@ struct WalletCreationResult {
     let backup: WalletBackup
 }
 
+// MARK: - PreparedTransaction
+
+/// A transaction that has been built — coins selected, change and fee computed — but
+/// not signed or broadcast yet.
+///
+/// The review screen shows these exact numbers, and `signAndBroadcast(_:from:)` signs
+/// and sends this same transaction, so the fee the user approves is the fee they pay.
+struct PreparedTransaction: Equatable {
+
+    /// The wallet whose coins this transaction spends.
+    let walletId: UUID
+
+    /// The recipient Bitcoin address.
+    let recipientAddress: String
+
+    /// The amount paid to the recipient, in satoshis.
+    let amountSats: UInt64
+
+    /// The absolute fee (inputs − outputs), in satoshis.
+    let feeSats: UInt64
+
+    /// The virtual size of the signed transaction, in vbytes.
+    let vsize: UInt64
+
+    /// The fee rate the user picked, in sat/vB.
+    let requestedFeeRateSatVB: UInt64
+
+    /// The unsigned transaction (base64 PSBT). Opaque to everything but the wallet service.
+    let psbtBase64: String
+
+    /// The fee rate actually paid, in sat/vB (`feeSats / vsize`).
+    var effectiveFeeRateSatVB: Double {
+        vsize > 0 ? Double(feeSats) / Double(vsize) : 0
+    }
+
+    /// What leaves the wallet: amount plus fee, in satoshis.
+    var totalSats: UInt64 { amountSats + feeSats }
+}
+
 // MARK: - WalletServiceError
 
 /// Errors thrown by `WalletServiceProtocol` implementations.
@@ -77,6 +116,16 @@ enum WalletServiceError: LocalizedError {
     /// The transaction could not be built, signed, or broadcast.
     case broadcastFailed(String)
 
+    /// The wallet cannot cover the amount plus the network fee.
+    case insufficientFunds(neededSats: UInt64, availableSats: UInt64)
+
+    /// The amount is too small to be relayed by the network.
+    case amountBelowDustLimit
+
+    /// The wallet changed after the transaction was reviewed (e.g. its coins were spent),
+    /// so the reviewed transaction can no longer be sent as is.
+    case staleTransaction
+
     /// A generic failure with an underlying reason.
     case unknown(String)
 
@@ -85,6 +134,12 @@ enum WalletServiceError: LocalizedError {
         case .invalidImportSource(let reason): return "Invalid import source: \(reason)"
         case .backupUnavailable:               return "No backup is available for this wallet."
         case .broadcastFailed(let reason):     return "Broadcast failed: \(reason)"
+        case .insufficientFunds(let needed, let available):
+            return String(localized: "Insufficient funds: this transaction needs \(needed) sats including the network fee, but only \(available) sats are available.")
+        case .amountBelowDustLimit:
+            return String(localized: "The amount is too small to send. Bitcoin nodes do not relay outputs this small.")
+        case .staleTransaction:
+            return String(localized: "Your wallet changed after this transaction was reviewed. Go back and review it again.")
         case .unknown(let reason):             return "Wallet service error: \(reason)"
         }
     }
@@ -196,28 +251,40 @@ protocol WalletServiceProtocol {
     /// - Returns: A Bitcoin address string (e.g. `bc1q…` on mainnet, `tb1q…` on signet).
     func getReceiveAddress(for wallet: Wallet) async throws -> String
 
-    /// Builds, signs, and broadcasts a Bitcoin transaction.
+    /// Builds — but does not sign or broadcast — a transaction, returning its real fee and size.
+    ///
+    /// Coin selection decides how many inputs are spent, so the fee is only known once the
+    /// transaction is built. Show the returned values to the user before calling
+    /// `signAndBroadcast(_:from:)`. Nothing is persisted, so abandoning it has no effect.
     ///
     /// Only wallets with signing capability (i.e. those created from a seed phrase)
-    /// can broadcast transactions. Watch-only wallets will fail.
-    ///
-    /// Once broadcast, the transaction is recorded in the local wallet as unconfirmed so
-    /// its inputs are no longer offered to a later send. Implementations must not throw
-    /// after a successful broadcast (e.g. when only persisting fails): a thrown error
-    /// tells the user the send failed and invites a duplicate send.
+    /// can send. Watch-only wallets will fail.
     ///
     /// - Parameters:
     ///   - wallet: The wallet to send from (must have a mnemonic phrase).
     ///   - address: The recipient Bitcoin address.
     ///   - amountSats: The amount to send in satoshis.
     ///   - feeRateSatVB: The fee rate in sat/vB.
-    /// - Returns: The transaction ID (txid) of the broadcast transaction.
-    func broadcastTransaction(
+    /// - Throws: `WalletServiceError.insufficientFunds` when amount + real fee exceed the balance.
+    func prepareTransaction(
         from wallet: Wallet,
         to address: String,
         amountSats: UInt64,
         feeRateSatVB: UInt64
-    ) async throws -> String
+    ) async throws -> PreparedTransaction
+
+    /// Signs and broadcasts a transaction returned by `prepareTransaction`, unchanged.
+    ///
+    /// Throws `WalletServiceError.staleTransaction` instead of sending when the
+    /// transaction no longer matches the wallet (e.g. its coins were spent meanwhile).
+    ///
+    /// Once broadcast, the transaction is recorded in the local wallet as unconfirmed so
+    /// its inputs are no longer offered to a later send. Implementations must not throw
+    /// after a successful broadcast (e.g. when only persisting fails): a thrown error
+    /// tells the user the send failed and invites a duplicate send.
+    ///
+    /// - Returns: The transaction ID (txid) of the broadcast transaction.
+    func signAndBroadcast(_ transaction: PreparedTransaction, from wallet: Wallet) async throws -> String
 
     /// Retrieves the backup data for the given wallet.
     ///

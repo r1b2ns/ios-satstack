@@ -79,6 +79,11 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                         viewModel.handleScannedCode(code)
                     }
                 }
+                .alert("Could Not Prepare Transaction", isPresented: $viewModel.uiState.isPreparationError) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(viewModel.uiState.errorMessage ?? "")
+                }
                 .navigationDestination(for: SendBitcoinRoute.self) { route in
                     switch route {
                     case .reviewTransaction:
@@ -447,11 +452,13 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
             Section {
                 buildSummaryBalanceRow(label: "Amount", sats: amountSats)
-                buildSummaryBalanceRow(label: "Fee", sats: UInt64(feeSats))
+                buildSummaryBalanceRow(label: String(localized: "Estimated Fee"), sats: UInt64(feeSats))
                 buildTotalFiatRow(sats: totalSats)
-                buildSummaryBalanceRow(label: "Total", sats: totalSats, bold: true)
+                buildSummaryBalanceRow(label: String(localized: "Estimated Total"), sats: totalSats, bold: true)
             } header: {
                 Text("Summary")
+            } footer: {
+                Text("The exact fee depends on the coins your wallet spends. It is calculated when you review the transaction.")
             }
         }
     }
@@ -511,21 +518,33 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
     // MARK: - Review button (bottom, styled like Receive/Send)
 
     private func buildReviewButton() -> some View {
-        Button {
-            coordinator.navigateToReview()
+        let isEnabled = viewModel.isFormValid && !viewModel.uiState.isPreparing
+        return Button {
+            focusedField = nil
+            Task {
+                // Build the real transaction first so the review shows its actual fee.
+                if await viewModel.prepareTransaction() {
+                    coordinator.navigateToReview()
+                }
+            }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "arrow.up.circle.fill")
+                if viewModel.uiState.isPreparing {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemName: "arrow.up.circle.fill")
+                }
                 Text("Review Transaction")
                     .fontWeight(.semibold)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(viewModel.isFormValid ? Color.blue : Color.blue.opacity(0.4))
+            .background(isEnabled ? Color.blue : Color.blue.opacity(0.4))
             .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .disabled(!viewModel.isFormValid)
+        .disabled(!isEnabled)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)

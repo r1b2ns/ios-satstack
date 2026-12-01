@@ -512,6 +512,17 @@
         }
       }
     },
+    "Could Not Prepare Transaction" : {
+      "comment" : "SendBitcoinView — alert title when the transaction cannot be built for review",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não Foi Possível Preparar a Transação"
+          }
+        }
+      }
+    },
     "Create or import wallets. Your keys, your coins — always under your control." : {
       "comment" : "WelcomeView — Self-Custody Wallets feature description",
       "extractionState" : "stale",
@@ -625,6 +636,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confirmação estimada: %@"
+          }
+        }
+      }
+    },
+    "Estimated Fee" : {
+      "comment" : "SendBitcoinView — summary row: fee estimated from the selected rate (the real fee is shown on review)",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taxa Estimada"
+          }
+        }
+      }
+    },
+    "Estimated Total" : {
+      "comment" : "SendBitcoinView — summary row: amount plus the estimated fee",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total Estimado"
           }
         }
       }
@@ -784,6 +817,17 @@
         }
       }
     },
+    "I understand and want to pay this fee" : {
+      "comment" : "ReviewTransactionView — toggle the user must turn on to send with an unusually high fee",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendo e quero pagar esta taxa"
+          }
+        }
+      }
+    },
     "I've saved my seed phrase" : {
       "comment" : "SeedPhraseView — confirmation button label",
       "localizations" : {
@@ -846,6 +890,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saldo insuficiente para cobrir o valor + taxa"
+          }
+        }
+      }
+    },
+    "Insufficient funds: this transaction needs %llu sats including the network fee, but only %llu sats are available." : {
+      "comment" : "WalletServiceError.insufficientFunds — shown when building a transaction; first %llu = sats needed (amount + fee), second %llu = sats available",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saldo insuficiente: esta transação precisa de %1$llu sats incluindo a taxa de rede, mas apenas %2$llu sats estão disponíveis."
           }
         }
       }
@@ -1580,6 +1635,17 @@
         }
       }
     },
+    "Size" : {
+      "comment" : "ReviewTransactionView — row label for the transaction virtual size (vB)",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamanho"
+          }
+        }
+      }
+    },
     "Speed" : {
       "comment" : "ReviewTransactionView — fee speed row label",
       "extractionState" : "stale",
@@ -1771,6 +1837,28 @@
         }
       }
     },
+    "The amount is too small to send. Bitcoin nodes do not relay outputs this small." : {
+      "comment" : "WalletServiceError.amountBelowDustLimit — the amount is below the dust limit",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O valor é pequeno demais para enviar. Os nós Bitcoin não retransmitem saídas tão pequenas."
+          }
+        }
+      }
+    },
+    "The exact fee depends on the coins your wallet spends. It is calculated when you review the transaction." : {
+      "comment" : "SendBitcoinView — summary section footer explaining that the fee shown is an estimate",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A taxa exata depende das moedas que sua carteira gasta. Ela é calculada quando você revisa a transação."
+          }
+        }
+      }
+    },
     "The fee depends on the transaction's size in virtual bytes (vB), not the amount being sent. A typical transaction is around 140 vB. The total fee equals the fee rate (sat/vB) multiplied by the transaction size." : {
       "comment" : "SendBitcoinView — 'How is the fee calculated?' explanation",
       "extractionState" : "stale",
@@ -1779,6 +1867,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A taxa depende do tamanho da transação em bytes virtuais (vB), não do valor enviado. Uma transação típica tem cerca de 140 vB. A taxa total é igual à taxa por byte (sat/vB) multiplicada pelo tamanho da transação."
+          }
+        }
+      }
+    },
+    "The fee rate is more than twice the current fast rate (%lld sat/vB). Paying more will not confirm it faster." : {
+      "comment" : "ReviewTransactionView — high fee warning: effective fee rate above 2× the current fast estimate; %lld = fast rate in sat/vB",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A taxa por vbyte é mais que o dobro da taxa rápida atual (%lld sat/vB). Pagar mais não fará a confirmação ser mais rápida."
+          }
+        }
+      }
+    },
+    "The network fee is at least half of the amount you are sending." : {
+      "comment" : "ReviewTransactionView — high fee warning: fee ≥ 50% of the amount",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A taxa de rede é de pelo menos metade do valor que você está enviando."
           }
         }
       }
@@ -1952,6 +2062,17 @@
         }
       }
     },
+    "Unusually high fee" : {
+      "comment" : "ReviewTransactionView — title of the high fee warning card",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taxa excepcionalmente alta"
+          }
+        }
+      }
+    },
     "US Dollar" : {
       "comment" : "SettingsViewModel — fiat currency display name",
       "localizations" : {
@@ -2119,6 +2240,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seus dados biométricos nunca saem do seu dispositivo."
+          }
+        }
+      }
+    },
+    "Your wallet changed after this transaction was reviewed. Go back and review it again." : {
+      "comment" : "WalletServiceError.staleTransaction — the reviewed transaction no longer matches the wallet (e.g. its coins were spent)",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua carteira mudou depois que esta transação foi revisada. Volte e revise-a novamente."
           }
         }
       }
