@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Shared between the main app and the widget extension so both can
 /// encode/decode the same representation via App Group UserDefaults.
-struct FearAndGreedEntry: Codable {
+struct FearAndGreedEntry: Codable, Equatable {
 
     /// Numeric score from 0 (Extreme Fear) to 100 (Extreme Greed).
     let value: String
@@ -26,12 +26,17 @@ struct FearAndGreedEntry: Codable {
         case timestamp
         case timeUntilUpdate     = "time_until_update"
     }
+
+    /// `value` as a number, or `nil` when it is not one.
+    var score: Int? {
+        Int(value)
+    }
 }
 
 // MARK: - Recommended fees shared model
 
 /// Lightweight representation of recommended fee rates shared via App Group.
-struct SharedRecommendedFees: Codable {
+struct SharedRecommendedFees: Codable, Equatable {
     let fastestFee: Int
     let hourFee: Int
     let economyFee: Int
@@ -40,7 +45,7 @@ struct SharedRecommendedFees: Codable {
 // MARK: - Halving shared model
 
 /// Lightweight representation of halving data shared via App Group.
-struct SharedHalvingInfo: Codable {
+struct SharedHalvingInfo: Codable, Equatable {
     let currentBlockHeight: Int
     let nextHalvingHeight: Int
     let blocksUntil: Int
@@ -52,7 +57,7 @@ struct SharedHalvingInfo: Codable {
 // MARK: - Fiat price shared model
 
 /// Lightweight representation of Bitcoin prices shared via App Group.
-struct SharedPrices: Codable {
+struct SharedPrices: Codable, Equatable {
     let usd: Double
     let eur: Double
     let gbp: Double
@@ -60,12 +65,12 @@ struct SharedPrices: Codable {
     let chf: Double
     let aud: Double
     let jpy: Double
-    /// The user's preferred currency code (e.g. "USD").
+    /// The user's preferred currency code (e.g. "USD") when the prices were saved.
     let preferredCurrencyCode: String
 
-    /// Returns the price for the user's preferred currency.
-    var preferredPrice: Double {
-        switch preferredCurrencyCode {
+    /// Returns the price for `currencyCode`, or the USD price for an unknown code.
+    func price(for currencyCode: String) -> Double {
+        switch currencyCode {
         case "EUR": return eur
         case "GBP": return gbp
         case "CAD": return cad
@@ -76,13 +81,24 @@ struct SharedPrices: Codable {
         }
     }
 
-    /// Formats the preferred currency price using locale-aware number formatting.
-    var formattedPreferredPrice: String {
+    /// Formats the price for `currencyCode` using locale-aware number formatting.
+    func formattedPrice(for currencyCode: String) -> String {
+        let value = price(for: currencyCode)
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
-        formatter.currencyCode = preferredCurrencyCode
+        formatter.currencyCode = currencyCode
         formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: preferredPrice)) ?? "\(Int(preferredPrice))"
+        return formatter.string(from: NSNumber(value: value)) ?? "\(Int(value))"
+    }
+
+    /// Returns the price for the user's preferred currency.
+    var preferredPrice: Double {
+        price(for: preferredCurrencyCode)
+    }
+
+    /// Formats the preferred currency price using locale-aware number formatting.
+    var formattedPreferredPrice: String {
+        formattedPrice(for: preferredCurrencyCode)
     }
 }
 
@@ -90,6 +106,9 @@ struct SharedPrices: Codable {
 
 /// Lightweight helper for reading/writing data through the App Group UserDefaults
 /// shared between the main app and widget extension.
+///
+/// Fetched values are saved as `AppGroupRecord`s, with the time they were fetched,
+/// so a widget whose own fetch fails can say how old the value it shows is.
 enum AppGroupStore {
 
     /// The suite name is read from the target's Info.plist (`APP_GROUP_IDENTIFIER`),
@@ -104,61 +123,88 @@ enum AppGroupStore {
         UserDefaults(suiteName: suiteName) ?? .standard
     }
 
+    // MARK: - Preferences
+
+    /// Key of the user's preferred fiat currency code, mirrored from the app.
+    static let preferredFiatCurrencyKey = "preferredFiatCurrency"
+
+    /// The user's preferred fiat currency code (e.g. "USD"), as last set in the app.
+    static var preferredFiatCurrencyCode: String {
+        defaults.string(forKey: preferredFiatCurrencyKey) ?? "USD"
+    }
+
+    // MARK: - Records
+
+    /// Saves `value` under `key` with the time it was fetched.
+    static func saveRecord<Value: Codable>(
+        _ value: Value,
+        fetchedAt: Date,
+        forKey key: String,
+        in store: UserDefaults = defaults
+    ) {
+        let record = AppGroupRecord(value: value, fetchedAt: fetchedAt)
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        store.set(data, forKey: key)
+    }
+
+    /// Reads the record saved under `key`. Data saved without a fetch time (by an
+    /// earlier version) is ignored, since its age is unknown.
+    static func loadRecord<Value: Codable>(
+        _ type: Value.Type,
+        forKey key: String,
+        in store: UserDefaults = defaults
+    ) -> AppGroupRecord<Value>? {
+        guard let data = store.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(AppGroupRecord<Value>.self, from: data)
+    }
+
     // MARK: - Fear and Greed
 
-    private static let fearAndGreedKey = "widget_fear_and_greed"
+    static let fearAndGreedKey = "widget_fear_and_greed"
 
     /// Persists the latest Fear and Greed entry so the widget can read it.
-    static func saveFearAndGreed(_ entry: FearAndGreedEntry) {
-        guard let data = try? JSONEncoder().encode(entry) else { return }
-        defaults.set(data, forKey: fearAndGreedKey)
+    static func saveFearAndGreed(_ entry: FearAndGreedEntry, fetchedAt: Date = .now) {
+        saveRecord(entry, fetchedAt: fetchedAt, forKey: fearAndGreedKey)
     }
 
     /// Reads the last persisted Fear and Greed entry, if any.
-    static func loadFearAndGreed() -> FearAndGreedEntry? {
-        guard let data = defaults.data(forKey: fearAndGreedKey) else { return nil }
-        return try? JSONDecoder().decode(FearAndGreedEntry.self, from: data)
+    static func loadFearAndGreed() -> AppGroupRecord<FearAndGreedEntry>? {
+        loadRecord(FearAndGreedEntry.self, forKey: fearAndGreedKey)
     }
 
     // MARK: - Recommended Fees
 
-    private static let feesKey = "widget_recommended_fees"
+    static let feesKey = "widget_recommended_fees"
 
-    static func saveFees(_ fees: SharedRecommendedFees) {
-        guard let data = try? JSONEncoder().encode(fees) else { return }
-        defaults.set(data, forKey: feesKey)
+    static func saveFees(_ fees: SharedRecommendedFees, fetchedAt: Date = .now) {
+        saveRecord(fees, fetchedAt: fetchedAt, forKey: feesKey)
     }
 
-    static func loadFees() -> SharedRecommendedFees? {
-        guard let data = defaults.data(forKey: feesKey) else { return nil }
-        return try? JSONDecoder().decode(SharedRecommendedFees.self, from: data)
+    static func loadFees() -> AppGroupRecord<SharedRecommendedFees>? {
+        loadRecord(SharedRecommendedFees.self, forKey: feesKey)
     }
 
     // MARK: - Halving
 
-    private static let halvingKey = "widget_halving_info"
+    static let halvingKey = "widget_halving_info"
 
-    static func saveHalving(_ info: SharedHalvingInfo) {
-        guard let data = try? JSONEncoder().encode(info) else { return }
-        defaults.set(data, forKey: halvingKey)
+    static func saveHalving(_ info: SharedHalvingInfo, fetchedAt: Date = .now) {
+        saveRecord(info, fetchedAt: fetchedAt, forKey: halvingKey)
     }
 
-    static func loadHalving() -> SharedHalvingInfo? {
-        guard let data = defaults.data(forKey: halvingKey) else { return nil }
-        return try? JSONDecoder().decode(SharedHalvingInfo.self, from: data)
+    static func loadHalving() -> AppGroupRecord<SharedHalvingInfo>? {
+        loadRecord(SharedHalvingInfo.self, forKey: halvingKey)
     }
 
     // MARK: - Fiat Prices
 
-    private static let pricesKey = "widget_fiat_prices"
+    static let pricesKey = "widget_fiat_prices"
 
-    static func savePrices(_ prices: SharedPrices) {
-        guard let data = try? JSONEncoder().encode(prices) else { return }
-        defaults.set(data, forKey: pricesKey)
+    static func savePrices(_ prices: SharedPrices, fetchedAt: Date = .now) {
+        saveRecord(prices, fetchedAt: fetchedAt, forKey: pricesKey)
     }
 
-    static func loadPrices() -> SharedPrices? {
-        guard let data = defaults.data(forKey: pricesKey) else { return nil }
-        return try? JSONDecoder().decode(SharedPrices.self, from: data)
+    static func loadPrices() -> AppGroupRecord<SharedPrices>? {
+        loadRecord(SharedPrices.self, forKey: pricesKey)
     }
 }

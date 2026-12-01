@@ -125,7 +125,7 @@ extension UserDefaults {
         set {
             set(newValue.rawValue, forKey: Self.preferredCurrencyKey)
             // Sync to App Group so the widget extension can read the preference
-            AppGroupStore.defaults.set(newValue.rawValue, forKey: Self.preferredCurrencyKey)
+            AppGroupStore.defaults.set(newValue.rawValue, forKey: AppGroupStore.preferredFiatCurrencyKey)
         }
     }
 }
@@ -233,19 +233,30 @@ final class SettingsViewModel: SettingsViewModelProtocol {
     @Published var uiState: SettingsUiState
 
     private let tokenManager: APNsTokenManager
+    private let userDefaults: UserDefaults
+    private let widgetReloader: WidgetTimelineReloading
     private var cancellables = Set<AnyCancellable>()
 
-    /// - Parameter tokenManager: Defaults to `APNsTokenManager.shared`, resolved inside the
-    ///   main-actor initializer (a default argument would be evaluated outside it).
+    /// - Parameters:
+    ///   - tokenManager: Defaults to `APNsTokenManager.shared`, resolved inside the
+    ///     main-actor initializer (a default argument would be evaluated outside it).
+    ///   - userDefaults: Where the preferences shown on this screen are stored.
+    ///   - widgetReloader: Reloads the home screen widgets when a preference they show changes.
     @MainActor
     init(
         uiState: SettingsUiState = .init(),
-        tokenManager: APNsTokenManager? = nil
+        tokenManager: APNsTokenManager? = nil,
+        userDefaults: UserDefaults = .standard,
+        widgetReloader: WidgetTimelineReloading = WidgetCenterTimelineReloader()
     ) {
         let tokenManager = tokenManager ?? .shared
         self.uiState = uiState
         self.tokenManager = tokenManager
+        self.userDefaults = userDefaults
+        self.widgetReloader = widgetReloader
         self.uiState.hasAPNsToken = tokenManager.hasToken
+        self.uiState.preferredCurrency = userDefaults.preferredFiatCurrency
+        self.uiState.preferredBalanceFormat = userDefaults.preferredBalanceFormat
 
         tokenManager.$deviceToken
             .receive(on: RunLoop.main)
@@ -258,12 +269,30 @@ final class SettingsViewModel: SettingsViewModelProtocol {
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.uiState.preferredCurrency = UserDefaults.standard.preferredFiatCurrency
-                self?.uiState.preferredBalanceFormat = UserDefaults.standard.preferredBalanceFormat
-                #if WALLET_ENABLED
-                self?.uiState.preferredSyncMode = UserDefaults.standard.preferredSyncMode
-                #endif
+                self?.applyStoredPreferences()
             }
             .store(in: &cancellables)
+    }
+
+    // MARK: - Preferences
+
+    /// Shows the stored preferences. The home screen widgets display prices in the
+    /// fiat currency and follow the balance format, so they are reloaded when either
+    /// one changed.
+    private func applyStoredPreferences() {
+        let currency = userDefaults.preferredFiatCurrency
+        let balanceFormat = userDefaults.preferredBalanceFormat
+        let widgetsNeedReload = currency != uiState.preferredCurrency
+            || balanceFormat != uiState.preferredBalanceFormat
+
+        uiState.preferredCurrency = currency
+        uiState.preferredBalanceFormat = balanceFormat
+        #if WALLET_ENABLED
+        uiState.preferredSyncMode = userDefaults.preferredSyncMode
+        #endif
+
+        if widgetsNeedReload {
+            widgetReloader.reloadAllTimelines()
+        }
     }
 }

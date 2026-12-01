@@ -1,0 +1,28 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Updated %@" : {
+      "comment" : "Home screen widgets — shown with a value from an earlier fetch after the latest fetch failed. The argument is the time (or day and time) of that earlier fetch.",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizado: %@"
+          }
+        }
+      }
+    },
+    "Unavailable" : {
+      "comment" : "Home screen widgets — shown instead of a value when the data could not be fetched and no earlier value is stored.",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponível"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.1"
+}
