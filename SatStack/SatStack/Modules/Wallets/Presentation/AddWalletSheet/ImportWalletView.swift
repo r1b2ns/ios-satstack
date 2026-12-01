@@ -24,6 +24,7 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
             VStack(alignment: .leading, spacing: 20) {
                 buildInstructions()
                 buildInputEditor()
+                if XpubScriptType.requiresChoice(forKey: trimmedInput) { buildScriptTypePicker() }
                 if let error = errorMessage { buildErrorLabel(error) }
                 buildPasteButton()
                 buildImportButton()
@@ -33,6 +34,8 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
         .onTapGesture { isInputFocused = false }
         .navigationTitle("Import Wallet")
         .navigationBarTitleDisplayMode(.inline)
+        // The field may hold a typed or pasted seed phrase.
+        .seedPhrasePrivacyShield()
         .onAppear { checkClipboard() }
     }
 
@@ -59,6 +62,27 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
             .focused($isInputFocused)
     }
 
+    /// A plain `xpub`/`tpub` doesn't say which addresses it was used with, so the user picks.
+    private func buildScriptTypePicker() -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Address type")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                Spacer()
+                Picker("Address type", selection: $viewModel.uiState.importScriptType) {
+                    ForEach(XpubScriptType.allCases) { scriptType in
+                        Text(scriptType.title).tag(scriptType)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            Text("An xpub doesn't say which kind of addresses your wallet uses. Choose the one shown in your wallet app; most current wallets use Native SegWit.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private func buildErrorLabel(_ message: String) -> some View {
         Text(message)
             .font(.caption)
@@ -68,11 +92,14 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
     private func buildPasteButton() -> some View {
         Button {
             isInputFocused = false
-            guard let clipboard = UIPasteboard.general.string, !clipboard.isEmpty else { return }
+            // A pasted seed phrase is removed from the pasteboard right after reading it.
+            guard let clipboard = SeedClipboard.paste(from: UIPasteboard.general) else { return }
             input = clipboard
+            checkClipboard()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard")
+                    .accessibilityHidden(true)
                 Text("Paste")
             }
         }

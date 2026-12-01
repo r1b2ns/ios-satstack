@@ -37,6 +37,7 @@ struct WalletSyncLiveActivity: Widget {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .foregroundStyle(.orange)
                     .font(.caption)
+                    .accessibilityHidden(true)
 
             } compactTrailing: {
                 buildCompactTrailing(context: context)
@@ -60,6 +61,7 @@ struct WalletSyncLiveActivity: Widget {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .foregroundStyle(.orange)
                 .font(.title3)
+                .accessibilityHidden(true)
             Text("Wallet Sync")
                 .font(.system(.caption, design: .monospaced))
                 .lineLimit(1)
@@ -109,12 +111,18 @@ struct WalletSyncLiveActivity: Widget {
         context: ActivityViewContext<WalletSyncActivityAttributes>
     ) -> some View {
         HStack(spacing: 3) {
-            Circle()
-                .fill(context.state.status.color)
-                .frame(width: 6, height: 6)
+            StatusDot(
+                color: context.state.status.color,
+                symbol: context.state.status.symbolName,
+                diameter: 6
+            )
             Text("\(context.state.completedWallets)/\(context.state.totalWallets)")
                 .font(.caption2.monospacedDigit())
         }
+        // The dot's color is the only on-screen cue for the status.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(context.state.status.label))
+        .accessibilityValue(Text("\(context.state.completedWallets)/\(context.state.totalWallets)"))
     }
 }
 
@@ -143,6 +151,7 @@ private struct SyncLockScreenView: View {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .foregroundStyle(.orange)
                     .font(.subheadline)
+                    .accessibilityHidden(true)
                 Text("Wallet Sync")
                     .font(.system(.subheadline, design: .monospaced).bold())
                     .foregroundStyle(.white)
@@ -193,6 +202,7 @@ private struct SyncLockScreenView: View {
             Image(systemName: "doc.text.magnifyingglass")
                 .foregroundStyle(.orange)
                 .font(.title3)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 if let name = context.state.currentWalletName {
@@ -216,6 +226,7 @@ private struct SyncLockScreenView: View {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
                 .font(.title3)
+                .accessibilityHidden(true)
             Text("All wallets synced")
                 .font(.system(.caption, design: .monospaced).bold())
                 .foregroundStyle(.white)
@@ -228,6 +239,7 @@ private struct SyncLockScreenView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
                 .font(.title3)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sync failed")
@@ -288,6 +300,7 @@ private struct SyncLockScreenView: View {
             Image(systemName: footerIcon)
                 .font(.caption2)
                 .foregroundStyle(footerColor)
+                .accessibilityHidden(true)
             Text(footerText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -313,19 +326,18 @@ private struct SyncLockScreenView: View {
     // MARK: - Footer Helpers
 
     private var footerText: String {
-        let prefix = ""
         switch context.state.status {
         case .syncing:
             if let progress = context.state.progress {
-                return "\(prefix)Syncing — \(Int(progress * 100))%"
+                return String(localized: "Syncing — \(Int(progress * 100))%")
             }
-            return "\(prefix)Syncing wallets…"
+            return String(localized: "Syncing wallets…")
         case .fullScanning:
-            return "\(prefix)Full scan in progress…"
+            return String(localized: "Full scan in progress…")
         case .completed:
-            return "Sync complete"
+            return String(localized: "Sync complete")
         case .failed:
-            return "Tap to view details"
+            return String(localized: "Tap to view details")
         }
     }
 
@@ -353,9 +365,7 @@ private struct SyncStatusBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Circle()
-                .fill(status.color)
-                .frame(width: 7, height: 7)
+            StatusDot(color: status.color, symbol: status.symbolName, diameter: 7)
             Text(status.label)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(status.color)
@@ -380,10 +390,20 @@ private extension WalletSyncActivityStatus {
 
     var label: String {
         switch self {
-        case .syncing:      return "Syncing"
-        case .fullScanning: return "Scanning"
-        case .completed:    return "Done"
-        case .failed:       return "Failed"
+        case .syncing:      return String(localized: "Syncing")
+        case .fullScanning: return String(localized: "Scanning")
+        case .completed:    return String(localized: "Done")
+        case .failed:       return String(localized: "Failed")
+        }
+    }
+
+    /// Replaces the colored dot when "Differentiate Without Color" is on.
+    var symbolName: String {
+        switch self {
+        case .syncing:      return "arrow.triangle.2.circlepath"
+        case .fullScanning: return "magnifyingglass"
+        case .completed:    return "checkmark.circle.fill"
+        case .failed:       return "exclamationmark.circle.fill"
         }
     }
 }

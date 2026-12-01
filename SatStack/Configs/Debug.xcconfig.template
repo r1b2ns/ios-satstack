@@ -7,19 +7,41 @@
 MARKETING_VERSION = 1.0
 
 // ── Bundle identity & signing ─────────────────────────────────────────────
+// Name shown under the app icon, for the app and the widget (CFBundleDisplayName).
+APP_DISPLAY_NAME                 = SatStack Dev
 PRODUCT_BUNDLE_IDENTIFIER        = <your.bundle.identifier>
 PRODUCT_BUNDLE_IDENTIFIER_WIDGET = <your.bundle.identifier>.widget
 PRODUCT_BUNDLE_IDENTIFIER_TESTS  = <your.bundle.identifier>.tests
 DEVELOPMENT_TEAM                 = <YOUR_TEAM_ID>
-CODE_SIGN_STYLE                  = Automatic
+// Automatic signing works with the values below. For manual signing (e.g. profiles
+// installed by fastlane match), set CODE_SIGN_STYLE = Manual, the matching identity
+// (e.g. Apple Distribution) and the profile names of the app and the widget extension.
+CODE_SIGN_STYLE                       = Automatic
+CODE_SIGN_IDENTITY                    = Apple Development
+PROVISIONING_PROFILE_SPECIFIER        =
+PROVISIONING_PROFILE_SPECIFIER_WIDGET =
+
+// ── App Groups ────────────────────────────────────────────────────────────
+// App Group shared by the app and the widget extension (widget data and display
+// preferences). Enable it for both bundle identifiers in the Apple Developer portal.
+APP_GROUP_IDENTIFIER = group.<your.bundle.identifier>
 
 // ── Mempool Monitor server ────────────────────────────────────────────────
 // Scheme kept separate because "://" starts a comment in xcconfig.
 MEMPOOL_MONITOR_SCHEME       = https
-// Host only (no scheme) — e.g. 192.168.15.33:3000 or localhost:3000
+// Host only (no scheme) — e.g. api.example.com
+// Local backend: set MEMPOOL_MONITOR_SCHEME = http and use localhost:3000,
+// <your-mac>.local:3000 or a LAN IP. Plain HTTP is only allowed for local
+// hosts (NSAllowsLocalNetworking in project.yml); Internet hosts need HTTPS.
 MEMPOOL_MONITOR_HOST         = <host:port>
 // API key sent as X-API-Key header on every request. Leave empty for open servers.
 MEMPOOL_MONITOR_HOST_API_KEY =
+
+// ── App Store ─────────────────────────────────────────────────────────────
+// Numeric Apple ID of the app (App Store Connect → App Information → Apple ID).
+// The "Rate the App" row in Settings opens its App Store review page and is
+// hidden while this is empty.
+APP_STORE_ID =
 
 // ── Bitcoin donation address ──────────────────────────────────────────────
 BITCOIN_ADDRESS = <your_bitcoin_address>

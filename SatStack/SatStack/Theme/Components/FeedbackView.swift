@@ -37,14 +37,15 @@ struct FeedbackView: View {
     /// The illustrative image displayed at the center of the screen.
     let image: Image
 
-    /// The primary title displayed in bold below the image.
-    let title: String
+    /// The primary title displayed in bold below the image (localized).
+    let title: LocalizedStringKey
 
-    /// An optional subtitle displayed in regular weight below the title.
+    /// An optional subtitle displayed in regular weight below the title, shown verbatim
+    /// because it usually carries data (for example a transaction ID).
     var subtitle: String? = nil
 
-    /// The label for the bottom action button.
-    let buttonTitle: String
+    /// The label for the bottom action button (localized).
+    let buttonTitle: LocalizedStringKey
 
     /// The action executed when the user taps the button.
     let action: () -> Void
@@ -67,6 +68,7 @@ struct FeedbackView: View {
             .resizable()
             .scaledToFit()
             .frame(width: 120, height: 120)
+            .accessibilityHidden(true)
     }
 
     // MARK: - Title

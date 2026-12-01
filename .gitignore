@@ -1,7 +1,7 @@
 # ─── macOS ───────────────────────────────────────────────────────────────────
 .DS_Store
 
-# ─── Instruções locais para o Claude Code ────────────────────────────────────
+# ─── Local instructions for Claude Code ──────────────────────────────────────
 CLAUDE.md
 settings.local.json
 

@@ -5,7 +5,9 @@ import SwiftUI
 struct SatStackWidgetBundle: WidgetBundle {
     var body: some Widget {
         SatStackLiveActivity()
+        #if WALLET_ENABLED
         WalletSyncLiveActivity()
+        #endif
         SatStackWidgetGreedAndFear()
         SatStackWidgetTransactionFee()
         SatStackWidgetBlockHeight()

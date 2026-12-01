@@ -24,7 +24,8 @@ struct MockWalletService: WalletServiceProtocol {
             id: UUID(),
             name: "New Wallet",
             theme: .bitcoin,
-            balanceBTC: 0.0
+            balanceBTC: 0.0,
+            mnemonicPhrase: MockWalletService.mockSeedPhrase.joined(separator: " ")
         )
         let backup = WalletBackup(
             walletId: wallet.id,
@@ -55,7 +56,8 @@ struct MockWalletService: WalletServiceProtocol {
                 id: UUID(),
                 name: "Imported HD Wallet",
                 theme: .bitcoin,
-                balanceBTC: 0.42100000
+                balanceBTC: 0.42100000,
+                mnemonicPhrase: words.joined(separator: " ")
             )
 
         case .address(let address):
@@ -68,10 +70,11 @@ struct MockWalletService: WalletServiceProtocol {
                 id: UUID(),
                 name: "Watch-only Address",
                 theme: .watchOnly,
-                balanceBTC: 0.0
+                balanceBTC: 0.0,
+                descriptor: address
             )
 
-        case .xpub(let key):
+        case .xpub(let key, let scriptType):
             guard key.hasPrefix("xpub") || key.hasPrefix("ypub") || key.hasPrefix("zpub") else {
                 throw WalletServiceError.invalidImportSource(
                     "'\(key.prefix(8))…' is not a recognised extended public key prefix."
@@ -81,7 +84,9 @@ struct MockWalletService: WalletServiceProtocol {
                 id: UUID(),
                 name: "Watch-only xpub",
                 theme: .watchOnly,
-                balanceBTC: 1.00000000
+                balanceBTC: 1.00000000,
+                descriptor: key,
+                xpubScriptType: XpubScriptType.implied(byKey: key) ?? scriptType
             )
 
         case .privateKey(let wif):
@@ -101,10 +106,10 @@ struct MockWalletService: WalletServiceProtocol {
 
     // MARK: - fetchWalletBalance
 
-    /// Returns a deterministic fixture balance in satoshis (0.021 BTC), simulating progress ticks.
-    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> UInt64 {
+    /// Returns a deterministic fixture balance (0.021 BTC, all spendable), simulating progress ticks.
+    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> WalletBalance {
         try await simulateProgressTicks(onProgress: onProgress)
-        return 2_100_000 // 0.021 BTC in satoshis
+        return Self.fixtureBalance
     }
 
     // MARK: - fetchWalletTransactions
@@ -119,17 +124,17 @@ struct MockWalletService: WalletServiceProtocol {
     // MARK: - syncWallet
 
     /// Returns fixture balance and transactions in a single call, simulating progress ticks.
-    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await simulateProgressTicks(onProgress: onProgress)
-        return (balance: 2_100_000, transactions: WalletTransaction.mocked)
+        return (balance: Self.fixtureBalance, transactions: WalletTransaction.mocked)
     }
 
     // MARK: - fullScanWallet
 
     /// Simulates a full scan returning fixture balance and transactions.
-    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await simulateProgressTicks(onProgress: onProgress)
-        return (balance: 2_100_000, transactions: WalletTransaction.mocked)
+        return (balance: Self.fixtureBalance, transactions: WalletTransaction.mocked)
     }
 
     // MARK: - getReceiveAddress
@@ -139,15 +144,33 @@ struct MockWalletService: WalletServiceProtocol {
         return "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
     }
 
-    // MARK: - broadcastTransaction
+    // MARK: - prepareTransaction
 
-    /// Simulates a successful transaction broadcast, returning a fake txid.
-    func broadcastTransaction(
+    /// Simulates building a typical one-input, two-output P2WPKH transaction (141 vB)
+    /// paying exactly the requested fee rate.
+    func prepareTransaction(
         from wallet: Wallet,
         to address: String,
         amountSats: UInt64,
         feeRateSatVB: UInt64
-    ) async throws -> String {
+    ) async throws -> PreparedTransaction {
+        try await simulateDelay()
+        let vsize: UInt64 = 141
+        return PreparedTransaction(
+            walletId: wallet.id,
+            recipientAddress: address,
+            amountSats: amountSats,
+            feeSats: feeRateSatVB * vsize,
+            vsize: vsize,
+            requestedFeeRateSatVB: feeRateSatVB,
+            psbtBase64: "mock_psbt"
+        )
+    }
+
+    // MARK: - signAndBroadcast
+
+    /// Simulates a successful transaction broadcast, returning a fake txid.
+    func signAndBroadcast(_ transaction: PreparedTransaction, from wallet: Wallet) async throws -> String {
         try await simulateDelay()
         return "mock_txid_\(UUID().uuidString.prefix(8))"
     }
@@ -172,6 +195,11 @@ struct MockWalletService: WalletServiceProtocol {
             )
         }
     }
+
+    // MARK: - deleteWalletData
+
+    /// Nothing is stored on the device, so there is nothing to delete.
+    func deleteWalletData(for walletId: UUID) async throws {}
 }
 
 // MARK: - Private helpers
@@ -192,6 +220,9 @@ private extension MockWalletService {
             onProgress(Double(step) / Double(steps))
         }
     }
+
+    /// Fixture balance: 0.021 BTC, all spendable.
+    static let fixtureBalance = WalletBalance(spendableSats: 2_100_000, pendingSats: 0)
 
     /// Deterministic 12-word BIP-39 fixture phrase — **never use in production**.
     static let mockSeedPhrase: [String] = [

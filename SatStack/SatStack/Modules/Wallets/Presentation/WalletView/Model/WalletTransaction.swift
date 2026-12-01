@@ -18,12 +18,6 @@ struct WalletTransaction: Identifiable, Codable {
     /// Whether the transaction has been included in a confirmed block.
     let isConfirmed: Bool
 
-    /// Truncated identifier suitable for compact display (e.g. `bc1qxy2kg…x0wlh`).
-    var shortAddress: String {
-        guard address.count > 18 else { return address }
-        return "\(address.prefix(6))…\(address.suffix(6))"
-    }
-
     /// Human-readable relative date (e.g. "2 hours ago").
     var relativeDate: String {
         let formatter = RelativeDateTimeFormatter()
@@ -34,7 +28,9 @@ struct WalletTransaction: Identifiable, Codable {
     /// Whether this transaction is incoming (received) from the wallet's perspective.
     var isReceived: Bool { valueBTC >= 0 }
 
-    /// Formatted BTC value with sign prefix (e.g. "+₿ 0.00210" or "−₿ 0.00067").
+    /// The BTC value with five decimals, not localized: a received value gets a "+"
+    /// before the symbol ("+₿ 0.00210"), and a sent value keeps its "-" in the number,
+    /// after the symbol ("₿ -0.00067").
     var formattedValue: String {
         let sign = valueBTC >= 0 ? "+" : ""
         return "\(sign)₿ \(String(format: "%.5f", valueBTC))"

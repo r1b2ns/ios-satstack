@@ -8,12 +8,16 @@ final class MempoolSpaceAPITests: XCTestCase {
     private var mockNetwork: MockNetworkManager!
     private var sut: MempoolSpaceAPI!
 
+    /// Explicit mainnet base URL so the expectations don't depend on the
+    /// network configured for the build (signet in Debug).
+    private static let baseURL = URL(string: "https://mempool.space/api")!
+
     // MARK: - Setup
 
     override func setUp() {
         super.setUp()
         mockNetwork = MockNetworkManager()
-        sut = MempoolSpaceAPI(network: mockNetwork)
+        sut = MempoolSpaceAPI(network: mockNetwork, baseURL: Self.baseURL)
     }
 
     override func tearDown() {
@@ -104,11 +108,24 @@ final class MempoolSpaceAPITests: XCTestCase {
     }
     """.utf8)
 
+    // MARK: - Base URL injection
+
+    func test_injectedBaseURL_isUsedForRequests() async throws {
+        let signetURL = try XCTUnwrap(URL(string: "https://mempool.space/signet/api"))
+        sut = MempoolSpaceAPI(network: mockNetwork, baseURL: signetURL)
+        mockNetwork.stubbedResponseData = Self.feesJSON
+
+        _ = try await sut.fetchRecommendedFees()
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/signet/api/v1/fees/recommended")
+    }
+
     // MARK: - fetchPrices — Endpoint
 
     func test_fetchPrices_callsCorrectEndpoint() async throws {
         mockNetwork.stubbedResponseData = Self.pricesJSON
-        try await sut.fetchPrices()
+        _ = try await sut.fetchPrices()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/v1/prices")
@@ -117,14 +134,15 @@ final class MempoolSpaceAPITests: XCTestCase {
 
     func test_fetchPrices_callsPerformExactlyOnce() async throws {
         mockNetwork.stubbedResponseData = Self.pricesJSON
-        try await sut.fetchPrices()
+        let response = try await sut.fetchPrices()
 
         XCTAssertEqual(mockNetwork.callCount, 1)
+        XCTAssertEqual(response.usd, 63500, "The response of that one call is returned")
     }
 
     func test_fetchPrices_sendsNoBody() async throws {
         mockNetwork.stubbedResponseData = Self.pricesJSON
-        try await sut.fetchPrices()
+        _ = try await sut.fetchPrices()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertNil(request.httpBody, "GET request should not include a body")
@@ -157,7 +175,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.networkError(URLError(.notConnectedToInternet))
 
         await assertThrowsHTTPError(.networkError(URLError(.notConnectedToInternet))) {
-            try await self.sut.fetchPrices()
+            _ = try await self.sut.fetchPrices()
         }
     }
 
@@ -165,7 +183,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.internalServerError
 
         await assertThrowsHTTPError(.internalServerError) {
-            try await self.sut.fetchPrices()
+            _ = try await self.sut.fetchPrices()
         }
     }
 
@@ -173,7 +191,7 @@ final class MempoolSpaceAPITests: XCTestCase {
 
     func test_fetchDifficultyAdjustment_callsCorrectEndpoint() async throws {
         mockNetwork.stubbedResponseData = Self.difficultyJSON
-        try await sut.fetchDifficultyAdjustment()
+        _ = try await sut.fetchDifficultyAdjustment()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/v1/difficulty-adjustment")
@@ -182,9 +200,10 @@ final class MempoolSpaceAPITests: XCTestCase {
 
     func test_fetchDifficultyAdjustment_callsPerformExactlyOnce() async throws {
         mockNetwork.stubbedResponseData = Self.difficultyJSON
-        try await sut.fetchDifficultyAdjustment()
+        let response = try await sut.fetchDifficultyAdjustment()
 
         XCTAssertEqual(mockNetwork.callCount, 1)
+        XCTAssertEqual(response.nextRetargetHeight, 841824, "The response of that one call is returned")
     }
 
     func test_fetchDifficultyAdjustment_decodesResponseCorrectly() async throws {
@@ -208,7 +227,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.notFound
 
         await assertThrowsHTTPError(.notFound) {
-            try await self.sut.fetchDifficultyAdjustment()
+            _ = try await self.sut.fetchDifficultyAdjustment()
         }
     }
 
@@ -217,7 +236,7 @@ final class MempoolSpaceAPITests: XCTestCase {
     func test_fetchBlock_callsCorrectEndpoint() async throws {
         let hash = "0000000000000000000320e4b6e2c5a8"
         mockNetwork.stubbedResponseData = Self.blockJSON
-        try await sut.fetchBlock(hash: hash)
+        _ = try await sut.fetchBlock(hash: hash)
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/v1/block/\(hash)")
@@ -226,14 +245,15 @@ final class MempoolSpaceAPITests: XCTestCase {
 
     func test_fetchBlock_callsPerformExactlyOnce() async throws {
         mockNetwork.stubbedResponseData = Self.blockJSON
-        try await sut.fetchBlock(hash: "abc")
+        let response = try await sut.fetchBlock(hash: "abc")
 
         XCTAssertEqual(mockNetwork.callCount, 1)
+        XCTAssertEqual(response.height, 840000, "The response of that one call is returned")
     }
 
     func test_fetchBlock_sendsNoBody() async throws {
         mockNetwork.stubbedResponseData = Self.blockJSON
-        try await sut.fetchBlock(hash: "abc")
+        _ = try await sut.fetchBlock(hash: "abc")
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertNil(request.httpBody, "GET request should not include a body")
@@ -270,7 +290,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.notFound
 
         await assertThrowsHTTPError(.notFound) {
-            try await self.sut.fetchBlock(hash: "invalidhash")
+            _ = try await self.sut.fetchBlock(hash: "invalidhash")
         }
     }
 
@@ -278,7 +298,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.internalServerError
 
         await assertThrowsHTTPError(.internalServerError) {
-            try await self.sut.fetchBlock(hash: "abc")
+            _ = try await self.sut.fetchBlock(hash: "abc")
         }
     }
 
@@ -286,7 +306,7 @@ final class MempoolSpaceAPITests: XCTestCase {
 
     func test_fetchRecommendedFees_callsCorrectEndpoint() async throws {
         mockNetwork.stubbedResponseData = Self.feesJSON
-        try await sut.fetchRecommendedFees()
+        _ = try await sut.fetchRecommendedFees()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/v1/fees/recommended")
@@ -295,14 +315,16 @@ final class MempoolSpaceAPITests: XCTestCase {
 
     func test_fetchRecommendedFees_callsPerformExactlyOnce() async throws {
         mockNetwork.stubbedResponseData = Self.feesJSON
-        try await sut.fetchRecommendedFees()
+        let response = try await sut.fetchRecommendedFees()
 
         XCTAssertEqual(mockNetwork.callCount, 1)
+        XCTAssertEqual(response, RecommendedFeesResponse(fastestFee: 21, halfHourFee: 18, hourFee: 15, economyFee: 12, minimumFee: 1),
+                       "The response of that one call is returned")
     }
 
     func test_fetchRecommendedFees_sendsNoBody() async throws {
         mockNetwork.stubbedResponseData = Self.feesJSON
-        try await sut.fetchRecommendedFees()
+        _ = try await sut.fetchRecommendedFees()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertNil(request.httpBody, "GET request should not include a body")
@@ -323,7 +345,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.networkError(URLError(.timedOut))
 
         await assertThrowsHTTPError(.networkError(URLError(.timedOut))) {
-            try await self.sut.fetchRecommendedFees()
+            _ = try await self.sut.fetchRecommendedFees()
         }
     }
 
@@ -331,7 +353,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.internalServerError
 
         await assertThrowsHTTPError(.internalServerError) {
-            try await self.sut.fetchRecommendedFees()
+            _ = try await self.sut.fetchRecommendedFees()
         }
     }
 
@@ -340,7 +362,7 @@ final class MempoolSpaceAPITests: XCTestCase {
     func test_fetchTransaction_callsCorrectEndpoint() async throws {
         let txId = "15e10745f15593a899cef391191bdd3d7c12412cc4696b7bcb669d0feadc8521"
         mockNetwork.stubbedResponseData = Self.transactionJSON
-        try await sut.fetchTransaction(txId: txId)
+        _ = try await sut.fetchTransaction(txId: txId)
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/tx/\(txId)")
@@ -349,14 +371,15 @@ final class MempoolSpaceAPITests: XCTestCase {
 
     func test_fetchTransaction_callsPerformExactlyOnce() async throws {
         mockNetwork.stubbedResponseData = Self.transactionJSON
-        try await sut.fetchTransaction(txId: "abc")
+        let response = try await sut.fetchTransaction(txId: "abc")
 
         XCTAssertEqual(mockNetwork.callCount, 1)
+        XCTAssertEqual(response.fee, 20000, "The response of that one call is returned")
     }
 
     func test_fetchTransaction_sendsNoBody() async throws {
         mockNetwork.stubbedResponseData = Self.transactionJSON
-        try await sut.fetchTransaction(txId: "abc")
+        _ = try await sut.fetchTransaction(txId: "abc")
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertNil(request.httpBody, "GET request should not include a body")
@@ -392,7 +415,7 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.notFound
 
         await assertThrowsHTTPError(.notFound) {
-            try await self.sut.fetchTransaction(txId: "invalidtxid")
+            _ = try await self.sut.fetchTransaction(txId: "invalidtxid")
         }
     }
 
@@ -400,7 +423,105 @@ final class MempoolSpaceAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.networkError(URLError(.notConnectedToInternet))
 
         await assertThrowsHTTPError(.networkError(URLError(.notConnectedToInternet))) {
-            try await self.sut.fetchTransaction(txId: "abc")
+            _ = try await self.sut.fetchTransaction(txId: "abc")
+        }
+    }
+
+    // MARK: - fetchBlockTipHeight
+
+    func test_fetchBlockTipHeight_callsTheTipEndpointAndDecodesTheHeight() async throws {
+        mockNetwork.stubbedResponseData = Data("840000".utf8)
+
+        let height = try await sut.fetchBlockTipHeight()
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/blocks/tip/height")
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(height, 840_000)
+    }
+
+    func test_fetchBlockTipHeight_propagatesServerError() async {
+        mockNetwork.stubbedError = HTTPError.internalServerError
+
+        await assertThrowsHTTPError(.internalServerError) {
+            _ = try await self.sut.fetchBlockTipHeight()
+        }
+    }
+
+    // MARK: - fetchAddressInfo
+
+    private static let address = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+
+    func test_fetchAddressInfo_callsTheAddressEndpointAndDecodesTheStats() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        {
+            "address": "\(Self.address)",
+            "chain_stats": { "funded_txo_count": 3, "funded_txo_sum": 150000, "spent_txo_count": 1, "spent_txo_sum": 50000, "tx_count": 4 },
+            "mempool_stats": { "funded_txo_count": 1, "funded_txo_sum": 20000, "spent_txo_count": 0, "spent_txo_sum": 0, "tx_count": 1 }
+        }
+        """.utf8)
+
+        let info = try await sut.fetchAddressInfo(address: Self.address)
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/address/\(Self.address)")
+        XCTAssertEqual(info.address, Self.address)
+        XCTAssertEqual(info.chainStats.fundedTxoSum, 150_000)
+        XCTAssertEqual(info.chainStats.spentTxoSum, 50_000)
+        XCTAssertEqual(info.chainStats.txCount, 4)
+        XCTAssertEqual(info.mempoolStats.fundedTxoCount, 1)
+        XCTAssertEqual(info.mempoolStats.fundedTxoSum, 20_000)
+    }
+
+    func test_fetchAddressInfo_propagatesNotFoundError() async {
+        mockNetwork.stubbedError = HTTPError.notFound
+
+        await assertThrowsHTTPError(.notFound) {
+            _ = try await self.sut.fetchAddressInfo(address: Self.address)
+        }
+    }
+
+    // MARK: - fetchAddressTransactions
+
+    func test_fetchAddressTransactions_callsTheTransactionsEndpointAndDecodesThem() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        [
+            {
+                "txid": "aa", "version": 2, "locktime": 0, "size": 222, "weight": 561, "fee": 141,
+                "vin": [ { "prevout": { "scriptpubkey_asm": "OP_0", "scriptpubkey_address": "bc1qother", "value": 60000 } },
+                         { "prevout": null } ],
+                "vout": [ { "scriptpubkey_address": "\(Self.address)", "value": 50000 },
+                          { "scriptpubkey_asm": "OP_RETURN", "value": 0 } ],
+                "status": { "confirmed": true, "block_height": 840000, "block_hash": "00ff", "block_time": 1713571767 }
+            },
+            {
+                "txid": "bb", "version": 2, "locktime": 0, "size": 141, "weight": 561, "fee": 200,
+                "vin": [], "vout": [],
+                "status": { "confirmed": false }
+            }
+        ]
+        """.utf8)
+
+        let transactions = try await sut.fetchAddressTransactions(address: Self.address)
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/address/\(Self.address)/txs")
+        XCTAssertEqual(transactions.map(\.txid), ["aa", "bb"])
+        XCTAssertEqual(transactions[0].vin.first?.prevout?.scriptpubkeyAddress, "bc1qother")
+        XCTAssertNil(transactions[0].vin.last?.prevout, "A coinbase input has no prevout")
+        XCTAssertEqual(transactions[0].vout.first?.scriptpubkeyAddress, Self.address)
+        XCTAssertNil(transactions[0].vout.last?.scriptpubkeyAddress, "An OP_RETURN output has no address")
+        XCTAssertEqual(transactions[0].status.blockTime, 1_713_571_767)
+        XCTAssertFalse(transactions[1].status.confirmed)
+        XCTAssertNil(transactions[1].status.blockHeight)
+        XCTAssertNil(transactions[1].status.blockTime)
+    }
+
+    func test_fetchAddressTransactions_propagatesNetworkError() async {
+        mockNetwork.stubbedError = HTTPError.networkError(URLError(.notConnectedToInternet))
+
+        await assertThrowsHTTPError(.networkError(URLError(.notConnectedToInternet))) {
+            _ = try await self.sut.fetchAddressTransactions(address: Self.address)
         }
     }
 }

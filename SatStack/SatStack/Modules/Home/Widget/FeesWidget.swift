@@ -33,6 +33,7 @@ struct FeesWidget: View {
             Image(systemName: "arrow.up.arrow.down")
                 .font(.headline)
                 .foregroundStyle(Color.green)
+                .accessibilityHidden(true)
             Text("Fees")
                 .font(.headline)
                 .fontWeight(.semibold)
@@ -48,7 +49,7 @@ struct FeesWidget: View {
         }
     }
 
-    private func buildFeeRow(label: String, value: Int, color: Color) -> some View {
+    private func buildFeeRow(label: LocalizedStringKey, value: Int, color: Color) -> some View {
         HStack {
             Text(label)
                 .font(.caption)

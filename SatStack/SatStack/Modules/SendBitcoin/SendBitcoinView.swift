@@ -7,8 +7,9 @@ struct SendBitcoinViewFactory {
     /// Module entry point — manages coordinator and viewModel lifecycle internally.
     /// - Parameters:
     ///   - wallet: The wallet to send from.
-    ///   - onTransactionSent: Called after a successful broadcast so the caller
-    ///     can trigger a wallet sync or refresh.
+    ///   - onTransactionSent: Called once, right after a successful broadcast, so the
+    ///     caller can sync the wallet. It does not wait for the sheet to be dismissed,
+    ///     so it runs however the user leaves the flow.
     static func build(wallet: Wallet, onTransactionSent: @escaping () -> Void = {}) -> some View {
         SendBitcoinEntry(wallet: wallet, onTransactionSent: onTransactionSent)
     }
@@ -34,9 +35,13 @@ private struct SendBitcoinEntry: View {
     var body: some View {
         SendBitcoinView(viewModel: viewModel)
             .environmentObject(coordinator)
+            .onChange(of: viewModel.uiState.broadcastTxId) { _, txid in
+                if txid != nil {
+                    onTransactionSent()
+                }
+            }
             .onChange(of: viewModel.uiState.shouldDismiss) { _, shouldDismiss in
                 if shouldDismiss {
-                    onTransactionSent()
                     dismiss()
                 }
             }
@@ -66,12 +71,18 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Cancel") { dismiss() }
+                            .disabled(viewModel.uiState.isBroadcasting)
                     }
                 }
                 .fullScreenCover(isPresented: $viewModel.uiState.isPresentingScanner) {
                     QRScannerView { code in
                         viewModel.handleScannedCode(code)
                     }
+                }
+                .alert("Could Not Prepare Transaction", isPresented: $viewModel.uiState.isPreparationError) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(viewModel.uiState.errorMessage ?? "")
                 }
                 .navigationDestination(for: SendBitcoinRoute.self) { route in
                     switch route {
@@ -87,11 +98,18 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                             viewModel.uiState.shouldDismiss = true
                         }
                         .navigationBarBackButtonHidden()
+                        .alert("Transaction Not Watched", isPresented: $viewModel.uiState.isMonitoringError) {
+                            Button("OK", role: .cancel) {}
+                        } message: {
+                            Text(viewModel.uiState.monitoringErrorMessage ?? "")
+                        }
                     }
                 }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        // A swipe-down mid-broadcast would hide the outcome of the send.
+        .interactiveDismissDisabled(viewModel.uiState.isBroadcasting)
         .task { await viewModel.loadFees() }
     .task { await loadPrices() }
     }
@@ -149,10 +167,34 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     @ViewBuilder
     private func buildAddressValidationHint() -> some View {
-        if let hint = viewModel.addressValidationHint {
+        if let message = viewModel.rejectedPaymentRequestMessage {
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.red)
+        } else if let hint = viewModel.addressValidationHint {
             Label(hint, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.red)
+        } else if let request = viewModel.activePaymentRequest {
+            buildPaymentRequestDetails(request)
+        }
+    }
+
+    /// The label and message of the scanned or pasted payment request, as given by the payee.
+    @ViewBuilder
+    private func buildPaymentRequestDetails(_ request: PaymentRequest) -> some View {
+        if request.label != nil || request.message != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                if let label = request.label {
+                    Label(label, systemImage: "person.fill")
+                }
+                if let message = request.message {
+                    Label(message, systemImage: "text.bubble")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .lineLimit(3)
         }
     }
 
@@ -165,6 +207,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Clear Address")
     }
 
     private func buildPasteButton() -> some View {
@@ -176,6 +219,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .foregroundStyle(.blue)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Paste Address")
     }
 
     private func buildScanButton() -> some View {
@@ -187,6 +231,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .foregroundStyle(.blue)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Scan QR Code")
     }
 
     // MARK: - Amount section
@@ -248,10 +293,20 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text("Available:")
-                BalanceDisplayFormatView(sats: UInt64(viewModel.wallet.balanceBTC * 100_000_000))
+                BalanceDisplayFormatView(sats: viewModel.spendableSats)
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
+
+            if viewModel.pendingSats > 0 {
+                HStack(spacing: 4) {
+                    Text("Pending:")
+                    BalanceDisplayFormatView(sats: viewModel.pendingSats)
+                    Text("(spendable once confirmed)")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
 
             if viewModel.isAmountExceedsBalance {
                 Label("Amount exceeds available balance", systemImage: "exclamationmark.triangle.fill")
@@ -287,6 +342,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                     .foregroundStyle(.blue)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("About Network Fees")
             .sheet(isPresented: $viewModel.uiState.isPresentingFeeInfo) {
                 buildFeeInfoSheet()
             }
@@ -317,6 +373,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 Image(systemName: option.icon)
                     .font(.title3)
                     .foregroundStyle(isSelected ? .blue : .secondary)
+                    .accessibilityHidden(true)
 
                 Text(option.title)
                     .font(.caption)
@@ -338,6 +395,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -413,7 +471,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func buildFeeInfoSection(icon: String, title: String, text: String) -> some View {
+    private func buildFeeInfoSection(icon: String, title: LocalizedStringKey, text: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: icon)
                 .font(.subheadline)
@@ -433,18 +491,19 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
     private func buildSummarySection() -> some View {
         if let selectedFee = viewModel.uiState.selectedFee,
            let feeSats = viewModel.estimatedFeeSats(for: selectedFee),
-           let amountBTC = parsedAmountBTC,
-           amountBTC > 0 {
-            let amountSats = UInt64(amountBTC * 100_000_000)
+           let amountSats = viewModel.amountSats,
+           amountSats > 0 {
             let totalSats = amountSats + UInt64(feeSats)
 
             Section {
-                buildSummaryBalanceRow(label: "Amount", sats: amountSats)
-                buildSummaryBalanceRow(label: "Fee", sats: UInt64(feeSats))
+                buildSummaryBalanceRow(label: String(localized: "Amount"), sats: amountSats)
+                buildSummaryBalanceRow(label: String(localized: "Estimated Fee"), sats: UInt64(feeSats))
                 buildTotalFiatRow(sats: totalSats)
-                buildSummaryBalanceRow(label: "Total", sats: totalSats, bold: true)
+                buildSummaryBalanceRow(label: String(localized: "Estimated Total"), sats: totalSats, bold: true)
             } header: {
                 Text("Summary")
+            } footer: {
+                Text("The exact fee depends on the coins your wallet spends. It is calculated when you review the transaction.")
             }
         }
     }
@@ -460,18 +519,17 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         }
     }
 
-    /// Shows the total transaction value in the user's preferred fiat currency.
+    /// Shows the total transaction value in the user's preferred fiat currency, when a
+    /// valid price is stored for it.
     @ViewBuilder
     private func buildTotalFiatRow(sats: UInt64) -> some View {
         let currency = UserDefaults.standard.preferredFiatCurrency
-        if let prices {
-            let btc = Double(sats) / 100_000_000.0
-            let fiatValue = btc * currency.price(from: prices)
+        if let prices, let fiatValue = currency.formattedValue(ofSats: sats, prices: prices) {
             HStack {
                 Text("Total Fiat")
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(currency.formattedPrice(fiatValue))
+                Text(fiatValue)
                     .font(.system(.body, design: .monospaced))
             }
         }
@@ -501,33 +559,37 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         )
     }
 
-    private var parsedAmountBTC: Double? {
-        let text = viewModel.uiState.amountText.replacingOccurrences(of: ",", with: ".")
-        guard !text.isEmpty, let value = Double(text) else { return nil }
-        switch amountFormat {
-        case .bitcoin, .fiat: return value
-        case .sats, .bip177:  return value / 100_000_000.0
-        }
-    }
-
     // MARK: - Review button (bottom, styled like Receive/Send)
 
     private func buildReviewButton() -> some View {
-        Button {
-            coordinator.navigateToReview()
+        let isEnabled = viewModel.isFormValid && !viewModel.uiState.isPreparing
+        return Button {
+            focusedField = nil
+            Task {
+                // Build the real transaction first so the review shows its actual fee.
+                if await viewModel.prepareTransaction() {
+                    coordinator.navigateToReview()
+                }
+            }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "arrow.up.circle.fill")
+                if viewModel.uiState.isPreparing {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .accessibilityHidden(true)
+                }
                 Text("Review Transaction")
                     .fontWeight(.semibold)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(viewModel.isFormValid ? Color.blue : Color.blue.opacity(0.4))
+            .background(isEnabled ? Color.blue : Color.blue.opacity(0.4))
             .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .disabled(!viewModel.isFormValid)
+        .disabled(!isEnabled)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)

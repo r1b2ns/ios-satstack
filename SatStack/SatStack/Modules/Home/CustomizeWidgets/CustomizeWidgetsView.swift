@@ -77,6 +77,7 @@ struct CustomizeWidgetsView: View {
             Image(systemName: config.item.systemImage)
                 .frame(width: 28)
                 .foregroundStyle(config.item.tintColor)
+                .accessibilityHidden(true)
             Text(config.item.displayName)
         }
     }
@@ -86,6 +87,7 @@ struct CustomizeWidgetsView: View {
             Image(systemName: item.systemImage)
                 .frame(width: 28)
                 .foregroundStyle(item.tintColor)
+                .accessibilityHidden(true)
             Text(item.displayName)
             Spacer()
             Button {
@@ -96,6 +98,7 @@ struct CustomizeWidgetsView: View {
                     .foregroundStyle(Color.accentColor)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text("Add \(item.displayName)"))
         }
     }
 

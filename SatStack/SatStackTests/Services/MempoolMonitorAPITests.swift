@@ -119,6 +119,62 @@ final class MempoolMonitorAPITests: XCTestCase {
         XCTAssertEqual(response.feeSats, 1200)
     }
 
+    func test_watchTransaction_unknownStatus_decodesAsUnknownInsteadOfThrowing() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        {
+            "confirmations": 0,
+            "status": "replaced",
+            "txId": "abc123",
+            "blockPosition": "thirdBlock"
+        }
+        """.utf8)
+
+        let response = try await sut.watchTransaction(txId: "abc123", deviceToken: "device456", activityToken: nil)
+
+        XCTAssertEqual(response.status, .unknown)
+        XCTAssertEqual(response.blockPosition, .unknown)
+        XCTAssertEqual(response.txId, "abc123")
+    }
+
+    func test_watchTransaction_missingOptionalFields_decodesThemAsNil() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        {
+            "confirmations": 2,
+            "status": "confirmed",
+            "txId": "abc123"
+        }
+        """.utf8)
+
+        let response = try await sut.watchTransaction(txId: "abc123", deviceToken: "device456", activityToken: nil)
+
+        XCTAssertEqual(response.confirmations, 2)
+        XCTAssertEqual(response.status, .confirmed)
+        XCTAssertNil(response.valueBtc)
+        XCTAssertNil(response.feeSats)
+        XCTAssertNil(response.estimatedMinutes)
+        XCTAssertNil(response.senderAddress)
+        XCTAssertNil(response.blockPosition)
+    }
+
+    func test_watchTransactionResponse_unknownStatus_survivesEncodeDecodeRoundTrip() throws {
+        // Transactions are persisted as JSON, so `.unknown` must decode back from storage.
+        let response = WatchTransactionResponse(
+            confirmations: 0,
+            status: .unknown,
+            txId: "abc123",
+            valueBtc: nil,
+            feeSats: nil,
+            estimatedMinutes: nil,
+            senderAddress: nil,
+            blockPosition: .unknown
+        )
+
+        let data = try JSONEncoder().encode(response)
+        let decoded = try JSONDecoder().decode(WatchTransactionResponse.self, from: data)
+
+        XCTAssertEqual(decoded, response)
+    }
+
     // MARK: - BaseURL
 
     func test_watchTransaction_usesInjectedBaseURL() async throws {
@@ -132,6 +188,39 @@ final class MempoolMonitorAPITests: XCTestCase {
             request.url?.absoluteString.hasPrefix("http://custom.host:9000") == true,
             "Request should use the injected baseURL"
         )
+    }
+
+    // MARK: - Optional device token
+
+    func test_watchTransaction_withoutDeviceToken_omitsKeyFromPayload() async throws {
+        try await sut.watchTransaction(txId: "txid_abc", deviceToken: nil, activityToken: "live_token_123")
+
+        let body = try requestBody()
+        XCTAssertNil(body["deviceToken"], "A missing device token is omitted, never sent as an empty string")
+        XCTAssertEqual(body["activityToken"] as? String, "live_token_123")
+        XCTAssertEqual(body["txId"] as? String, "txid_abc")
+    }
+
+    // MARK: - Invalid configuration
+
+    func test_watchTransaction_withoutValidBaseURL_throwsInvalidURL() async {
+        sut = MempoolMonitorAPI(baseURL: nil, network: mockNetwork)
+
+        await assertThrowsHTTPError(.invalidURL) {
+            try await self.sut.watchTransaction(txId: "abc", deviceToken: "def", activityToken: nil)
+        }
+        XCTAssertEqual(mockNetwork.callCount, 0, "Nothing is sent without a valid server URL")
+    }
+
+    func test_makeBaseURL_buildsSchemeAndHost() {
+        XCTAssertEqual(
+            MempoolMonitorAPI.makeBaseURL(scheme: "https", host: "api.example.com:8443"),
+            URL(string: "https://api.example.com:8443")
+        )
+    }
+
+    func test_makeBaseURL_withoutHost_returnsNil() {
+        XCTAssertNil(MempoolMonitorAPI.makeBaseURL(scheme: "https", host: ""))
     }
 
     // MARK: - Helpers

@@ -27,6 +27,7 @@ struct FiatPriceWidget: View {
             Image(systemName: "bitcoinsign.circle.fill")
                 .font(.headline)
                 .foregroundStyle(Color.orange)
+                .accessibilityHidden(true)
             Text("Bitcoin")
                 .font(.headline)
                 .fontWeight(.semibold)

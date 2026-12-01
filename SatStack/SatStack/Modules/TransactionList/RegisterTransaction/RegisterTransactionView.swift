@@ -1,5 +1,30 @@
 import SwiftUI
 
+// MARK: - Factory
+
+struct RegisterTransactionViewFactory {
+    /// Entry point for the "Watch Transaction" sheet.
+    /// Returns a view that owns the view model, so typed input and in-flight
+    /// state survive re-renders of the presenting view.
+    static func build() -> some View {
+        RegisterTransactionEntry()
+    }
+}
+
+// MARK: - Entry point (@StateObject owner)
+
+/// Private view that holds the lifecycle of `viewModel`, ensuring it is created
+/// once per presentation instead of on every render of the parent.
+private struct RegisterTransactionEntry: View {
+    @StateObject private var viewModel = RegisterTransactionViewModel()
+
+    var body: some View {
+        RegisterTransactionView(viewModel: viewModel)
+    }
+}
+
+// MARK: - View
+
 struct RegisterTransactionView<ViewModel: RegisterTransactionViewModelProtocol>: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: ViewModel
@@ -56,6 +81,7 @@ struct RegisterTransactionView<ViewModel: RegisterTransactionViewModelProtocol>:
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard")
+                    .accessibilityHidden(true)
                 Text("Paste")
             }
         }
@@ -87,6 +113,7 @@ struct RegisterTransactionView<ViewModel: RegisterTransactionViewModelProtocol>:
         if viewModel.uiState.statusIsSuccess, !viewModel.uiState.statusMessage.isEmpty {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
+                    .accessibilityHidden(true)
                 AppText(viewModel.uiState.statusMessage, style: .subheadline, color: .custom(.green))
             }
             .foregroundStyle(Color.green)
@@ -101,5 +128,5 @@ struct RegisterTransactionView<ViewModel: RegisterTransactionViewModelProtocol>:
 }
 
 #Preview {
-    RegisterTransactionView(viewModel: RegisterTransactionViewModel())
+    RegisterTransactionViewFactory.build()
 }

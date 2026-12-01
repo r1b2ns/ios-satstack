@@ -1,6 +1,5 @@
 import SwiftUI
 import TipKit
-import UserNotifications
 
 // MARK: - FullScanTip
 
@@ -19,7 +18,7 @@ struct FullScanTip: Tip {
     }
 
     var actions: [Action] {
-        Action(id: "full-scan", title: "Full Scan")
+        Action(id: "full-scan", title: String(localized: "Full Scan"))
     }
 }
 
@@ -61,7 +60,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
     private let headerHeight: CGFloat = 68
 
     @Environment(\.openURL) private var openURL
-    @State private var showNotificationPermission = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack(path: $coordinator.path) {
@@ -69,7 +68,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 .navigationTitle(navigationTitle)
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar { buildToolbar() }
-                .sheet(isPresented: $showNotificationPermission) {
+                .sheet(isPresented: $viewModel.uiState.isPresentingNotificationPermission) {
                     buildNotificationPermissionSheet()
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingAddSheet) {
@@ -79,7 +78,14 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                     buildSettingsSheet()
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingReceiveSheet) {
-                    ReceiveAddressSheet(address: viewModel.uiState.receiveAddress)
+                    ReceiveAddressSheet(
+                        address: viewModel.uiState.receiveAddress,
+                        errorMessage: viewModel.uiState.receiveAddressErrorMessage,
+                        onRetry: { viewModel.showReceiveAddress() }
+                    )
+                }
+                .sheet(isPresented: $viewModel.uiState.isPresentingImportSheet) {
+                    buildReimportSheet()
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingSendSheet) {
                     if let wallet = selectedWallet {
@@ -88,7 +94,6 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                         }
                     }
                 }
-                .navigationDestinations()
                 .alert("Rename Wallet", isPresented: $viewModel.uiState.isPresentingRenameAlert) {
                     TextField("Wallet name", text: $viewModel.uiState.renameText)
                     Button("Save") {
@@ -101,7 +106,13 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 .alert("Sync Failed", isPresented: $viewModel.uiState.isPresentingSyncError) {
                     Button("OK", role: .cancel) { }
                 } message: {
-                    Text(viewModel.uiState.syncErrorMessage ?? "An unknown error occurred.")
+                    Text(viewModel.uiState.syncErrorMessage ?? String(localized: "An unknown error occurred."))
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    // Keys that could not be read while the device was locked are retried.
+                    if phase == .active {
+                        Task { await viewModel.reloadUnavailableWalletKeys() }
+                    }
                 }
         }
     }
@@ -111,7 +122,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
     private var navigationTitle: String {
         guard let id = viewModel.uiState.selectedWalletId,
               let wallet = viewModel.uiState.wallets.first(where: { $0.id == id })
-        else { return "Wallets" }
+        else { return String(localized: "Wallets") }
         return wallet.name
     }
 
@@ -168,6 +179,16 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                                     viewModel.selectWallet(wallet.id)
                                 }
                             }
+                            // The card is drawn, not a Button, so it keeps its exact look
+                            // in the stack; VoiceOver still gets a button that opens it.
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityHint("Shows this wallet's transactions.")
+                            .accessibilityAction {
+                                withAnimation(.spring(duration: 0.42)) {
+                                    viewModel.selectWallet(wallet.id)
+                                }
+                            }
                     }
                 }
                 .frame(height: totalHeight, alignment: .top)
@@ -210,14 +231,21 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
     private func buildDetailView(wallet: Wallet) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                buildFullScanTip()
+                if let issue = viewModel.uiState.walletKeyIssues[wallet.id] {
+                    buildKeyIssueBanner(issue)
+                } else {
+                    buildFullScanTip()
+                }
                 buildSelectedCard(wallet: wallet)
                 buildTransactionList()
             }
             .padding(.top, 8)
         }
         .safeAreaInset(edge: .bottom) {
-            buildActionBar(isWatchOnly: wallet.mnemonicPhrase == nil)
+            buildActionBar(
+                isWatchOnly: !wallet.hasSeedPhrase,
+                hasKeys: viewModel.uiState.walletKeyIssues[wallet.id] == nil
+            )
         }
         .toolbar(.hidden, for: .tabBar)
     }
@@ -260,13 +288,43 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         .padding(.bottom, 8)
     }
 
+    // MARK: - Missing keys banner
+
+    /// Explains why a wallet whose keys are not loaded can't be used, with the way out.
+    private func buildKeyIssueBanner(_ issue: WalletKeyIssue) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(issue.message, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+
+            switch issue {
+            case .missing:
+                Button("Re-import Wallet") {
+                    viewModel.showReimportWallet()
+                }
+                .buttonStyle(.borderedProminent)
+            case .unavailable:
+                Button("Try Again") {
+                    Task { await viewModel.reloadUnavailableWalletKeys() }
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.15))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+
     // MARK: - Bitcoin action bar
 
-    private func buildActionBar(isWatchOnly: Bool) -> some View {
+    private func buildActionBar(isWatchOnly: Bool, hasKeys: Bool) -> some View {
         let hasTransactions = !viewModel.uiState.transactions.isEmpty
         let isSyncing = selectedWalletSyncState.isBusy
         return HStack(spacing: 12) {
-            buildActionButton(title: "Receive", icon: "arrow.down.circle.fill", disabled: false) {
+            buildActionButton(title: "Receive", icon: "arrow.down.circle.fill", disabled: !hasKeys) {
                 viewModel.showReceiveAddress()
             }
             if !isWatchOnly {
@@ -281,10 +339,11 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         .background(hasTransactions ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.clear))
     }
 
-    private func buildActionButton(title: String, icon: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+    private func buildActionButton(title: LocalizedStringKey, icon: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
+                    .accessibilityHidden(true)
                 Text(title)
                     .fontWeight(.semibold)
             }
@@ -315,7 +374,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
 
     // MARK: - Loading state
 
-    private func buildLoadingState(label: String) -> some View {
+    private func buildLoadingState(label: LocalizedStringKey) -> some View {
         VStack(spacing: 12) {
             ProgressView()
             Text(label)
@@ -341,23 +400,10 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         PermissionRequestView(
             permissionType: .pushNotifications,
             onAllow: {
-                Task {
-                    let granted = try? await UNUserNotificationCenter.current()
-                        .requestAuthorization(options: [.alert, .badge, .sound])
-                    if granted == true {
-                        await MainActor.run {
-                            UIApplication.shared.registerForRemoteNotifications()
-                        }
-                    }
-                    await MainActor.run {
-                        showNotificationPermission = false
-                        viewModel.showAddWallet()
-                    }
-                }
+                Task { await viewModel.allowNotifications() }
             },
             onSkip: {
-                showNotificationPermission = false
-                viewModel.showAddWallet()
+                viewModel.skipNotificationPermission()
             }
         )
     }
@@ -366,6 +412,13 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
 
     private func buildAddSheet() -> some View {
         AddWalletSheetView(viewModel: viewModel)
+    }
+
+    /// The import screen on its own, used to re-import a wallet whose keys are missing.
+    private func buildReimportSheet() -> some View {
+        NavigationStack {
+            ImportWalletView(viewModel: viewModel)
+        }
     }
 
     @ViewBuilder
@@ -388,6 +441,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 } label: {
                     Image(systemName: "chevron.left")
                 }
+                .accessibilityLabel("All Wallets")
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -396,35 +450,17 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 } label: {
                     Image(systemName: "gear")
                 }
+                .accessibilityLabel("Wallet Settings")
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    Task {
-                        let settings = await UNUserNotificationCenter.current().notificationSettings()
-                        await MainActor.run {
-                            if settings.authorizationStatus == .notDetermined {
-                                showNotificationPermission = true
-                            } else {
-                                viewModel.showAddWallet()
-                            }
-                        }
-                    }
+                    Task { await viewModel.requestAddWallet() }
                 } label: {
                     Image(systemName: "plus")
                 }
+                .accessibilityLabel("Add Wallet")
             }
-        }
-    }
-}
-
-// MARK: - Navigation destinations
-
-private extension View {
-    @ViewBuilder
-    func navigationDestinations() -> some View {
-        self.navigationDestination(for: WalletsRoute.self) { _ in
-            EmptyView()
         }
     }
 }

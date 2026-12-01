@@ -17,6 +17,8 @@ struct GreedFearWidget: View {
         VStack(alignment: .leading, spacing: 12) {
             buildHeader()
             buildColorBand()
+                // The score and its band name above already say what the band shows.
+                .accessibilityHidden(true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -40,7 +42,7 @@ struct GreedFearWidget: View {
     }
 
     private func buildScoreLabel() -> some View {
-        AppText("\(score)", style: .scoreLarge, color: .custom(scoreColor))
+        AppText(String(score), style: .scoreLarge, color: .custom(scoreColor))
     }
 
     // MARK: - Color band

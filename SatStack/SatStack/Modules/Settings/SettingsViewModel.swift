@@ -27,18 +27,6 @@ enum FiatCurrency: String, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .usd: return "$"
-        case .eur: return "€"
-        case .gbp: return "£"
-        case .cad: return "CA$"
-        case .chf: return "Fr"
-        case .aud: return "A$"
-        case .jpy: return "¥"
-        }
-    }
-
     var flag: String {
         switch self {
         case .usd: return "🇺🇸"
@@ -51,26 +39,23 @@ enum FiatCurrency: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Extracts the BTC price for this currency from a `PricesResponse`.
-    func price(from prices: PricesResponse) -> Double {
-        switch self {
-        case .usd: return prices.usd
-        case .eur: return prices.eur
-        case .gbp: return prices.gbp
-        case .cad: return prices.cad
-        case .chf: return prices.chf
-        case .aud: return prices.aud
-        case .jpy: return prices.jpy
-        }
+    /// Extracts the BTC price for this currency from a `PricesResponse`, or `nil` when
+    /// the response has no valid price for it (see `PricesResponse.price(for:)`).
+    func price(from prices: PricesResponse) -> Double? {
+        prices.price(for: rawValue)
     }
 
-    /// Formats a price value using this currency's locale-aware number formatter.
-    func formattedPrice(_ value: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = rawValue
-        formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: value)) ?? "\(symbol)\(Int(value))"
+    /// Formats a price value in this currency (locale-aware, no fractional digits).
+    func formattedPrice(_ value: Double, locale: Locale = .current) -> String {
+        MarketDataFormatter.fiatPrice(value, currencyCode: rawValue, locale: locale)
+    }
+
+    /// The value of `sats` in this currency, formatted, or `nil` when `prices` has no
+    /// valid price for it: the caller then shows its unavailable state.
+    func formattedValue(ofSats sats: UInt64, prices: PricesResponse, locale: Locale = .current) -> String? {
+        guard let price = price(from: prices) else { return nil }
+        let btc = Double(sats) / 100_000_000.0
+        return formattedPrice(btc * price, locale: locale)
     }
 }
 
@@ -123,10 +108,14 @@ extension UserDefaults {
             return FiatCurrency(rawValue: raw) ?? .usd
         }
         set {
-            set(newValue.rawValue, forKey: Self.preferredCurrencyKey)
-            // Sync to App Group so the widget extension can read the preference
-            AppGroupStore.defaults.set(newValue.rawValue, forKey: Self.preferredCurrencyKey)
+            setPreferredFiatCurrency(newValue, appGroup: AppGroupStore.defaults)
         }
+    }
+
+    /// Stores `currency` and mirrors it to `appGroup`, where the widget extension reads it.
+    func setPreferredFiatCurrency(_ currency: FiatCurrency, appGroup: UserDefaults) {
+        set(currency.rawValue, forKey: Self.preferredCurrencyKey)
+        appGroup.set(currency.rawValue, forKey: AppGroupStore.preferredFiatCurrencyKey)
     }
 }
 
@@ -141,11 +130,27 @@ extension UserDefaults {
             return BalanceDisplayFormat(rawValue: raw) ?? .bitcoin
         }
         set {
-            set(newValue.rawValue, forKey: Self.preferredBalanceFormatKey)
+            setPreferredBalanceFormat(newValue, appGroup: AppGroupStore.defaults)
         }
+    }
+
+    /// Stores `format` and mirrors it to `appGroup`, where the widget extension (Live
+    /// Activity) reads it.
+    func setPreferredBalanceFormat(_ format: BalanceDisplayFormat, appGroup: UserDefaults) {
+        set(format.rawValue, forKey: Self.preferredBalanceFormatKey)
+        appGroup.set(format.rawValue, forKey: AppGroupStore.preferredBalanceFormatKey)
+    }
+
+    /// Copies the stored balance format to `appGroup` without changing it.
+    ///
+    /// Call once at launch so a choice saved before the App Group mirror existed
+    /// also reaches the widget extension.
+    func syncPreferredBalanceFormatToAppGroup(_ appGroup: UserDefaults = AppGroupStore.defaults) {
+        appGroup.set(preferredBalanceFormat.rawValue, forKey: AppGroupStore.preferredBalanceFormatKey)
     }
 }
 
+#if WALLET_ENABLED
 // MARK: - SyncMode
 
 /// The blockchain sync backend used for wallet synchronisation.
@@ -197,6 +202,7 @@ extension Notification.Name {
     /// Posted when the user changes the wallet sync mode in Settings.
     static let syncModeDidChange = Notification.Name("syncModeDidChange")
 }
+#endif
 
 // MARK: - Protocol
 
@@ -208,9 +214,13 @@ protocol SettingsViewModelProtocol: ObservableObject {
 
 struct SettingsUiState {
     var hasAPNsToken: Bool = false
+    /// The App Store "Write a Review" page, or `nil` (row hidden) when no App Store ID is configured.
+    var rateAppURL: URL? = nil
     var preferredCurrency: FiatCurrency = UserDefaults.standard.preferredFiatCurrency
     var preferredBalanceFormat: BalanceDisplayFormat = UserDefaults.standard.preferredBalanceFormat
+    #if WALLET_ENABLED
     var preferredSyncMode: SyncMode = UserDefaults.standard.preferredSyncMode
+    #endif
 }
 
 // MARK: - ViewModel
@@ -219,16 +229,33 @@ final class SettingsViewModel: SettingsViewModelProtocol {
     @Published var uiState: SettingsUiState
 
     private let tokenManager: APNsTokenManager
+    private let userDefaults: UserDefaults
+    private let widgetReloader: WidgetTimelineReloading
     private var cancellables = Set<AnyCancellable>()
 
+    /// - Parameters:
+    ///   - tokenManager: Defaults to `APNsTokenManager.shared`, resolved inside the
+    ///     main-actor initializer (a default argument would be evaluated outside it).
+    ///   - userDefaults: Where the preferences shown on this screen are stored.
+    ///   - widgetReloader: Reloads the home screen widgets when a preference they show changes.
+    ///   - rateAppURL: The App Store review page opened by "Rate the App"; `nil` hides the row.
     @MainActor
     init(
         uiState: SettingsUiState = .init(),
-        tokenManager: APNsTokenManager = .shared
+        tokenManager: APNsTokenManager? = nil,
+        userDefaults: UserDefaults = .standard,
+        widgetReloader: WidgetTimelineReloading = WidgetCenterTimelineReloader(),
+        rateAppURL: URL? = AppStoreReviewLink.configuredURL
     ) {
+        let tokenManager = tokenManager ?? .shared
         self.uiState = uiState
         self.tokenManager = tokenManager
+        self.userDefaults = userDefaults
+        self.widgetReloader = widgetReloader
         self.uiState.hasAPNsToken = tokenManager.hasToken
+        self.uiState.preferredCurrency = userDefaults.preferredFiatCurrency
+        self.uiState.preferredBalanceFormat = userDefaults.preferredBalanceFormat
+        self.uiState.rateAppURL = rateAppURL
 
         tokenManager.$deviceToken
             .receive(on: RunLoop.main)
@@ -241,10 +268,30 @@ final class SettingsViewModel: SettingsViewModelProtocol {
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.uiState.preferredCurrency = UserDefaults.standard.preferredFiatCurrency
-                self?.uiState.preferredBalanceFormat = UserDefaults.standard.preferredBalanceFormat
-                self?.uiState.preferredSyncMode = UserDefaults.standard.preferredSyncMode
+                self?.applyStoredPreferences()
             }
             .store(in: &cancellables)
+    }
+
+    // MARK: - Preferences
+
+    /// Shows the stored preferences. The home screen widgets display prices in the
+    /// fiat currency and follow the balance format, so they are reloaded when either
+    /// one changed.
+    private func applyStoredPreferences() {
+        let currency = userDefaults.preferredFiatCurrency
+        let balanceFormat = userDefaults.preferredBalanceFormat
+        let widgetsNeedReload = currency != uiState.preferredCurrency
+            || balanceFormat != uiState.preferredBalanceFormat
+
+        uiState.preferredCurrency = currency
+        uiState.preferredBalanceFormat = balanceFormat
+        #if WALLET_ENABLED
+        uiState.preferredSyncMode = userDefaults.preferredSyncMode
+        #endif
+
+        if widgetsNeedReload {
+            widgetReloader.reloadAllTimelines()
+        }
     }
 }

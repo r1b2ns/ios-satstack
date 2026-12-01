@@ -1,4 +1,3 @@
-import StoreKit
 import SwiftUI
 
 // MARK: - Factory
@@ -27,366 +26,35 @@ private struct SettingsEntry: View {
 
 // MARK: - View
 
+/// The Settings screen. Each section is its own view (see `Sections/`), sharing
+/// `SettingsRowLabel` for its rows.
 struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
 
     @ObservedObject var viewModel: ViewModel
     @EnvironmentObject private var coordinator: SettingsCoordinator
-    @Environment(\.requestReview) private var requestReview
 
     init(viewModel: ViewModel) {
         self.viewModel = viewModel
     }
 
-    private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
-        return "v\(version) (\(build))"
-    }
-
     var body: some View {
         NavigationStack(path: $coordinator.path) {
-            List {
-                Section("Notifications") {
-                    buildAPNsTokenIndicator()
-                }
-                Section("Network") {
-                    buildNetworkRow()
-                    buildSyncModeRow()
-                }
-                Section("Preferences") {
-                    buildBalanceFormatRow()
-                    buildFiatCurrencyRow()
-                }
-                Section("About") {
-                    buildBitcoinWhitepaperRow()
-                    buildProjectOnGitHubRow()
-                    buildOpenSourceRow()
-                }
-                Section {
-                    buildBuyMeACoffeeRow()
-                    buildRateAppRow()
-                } header: {
-                    Text("Support")
-                } footer: {
-                    Text(appVersion)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 12)
-                }
-            }
-            .navigationTitle("Settings")
-            .navigationDestinations()
+            buildSections()
+                .navigationTitle("Settings")
+                .navigationDestinations()
         }
     }
 
-    // MARK: - APNs indicator
+    // MARK: - Sections
 
-    private func buildAPNsTokenIndicator() -> some View {
-        Button {
-            guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
-            UIApplication.shared.open(url)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: viewModel.uiState.hasAPNsToken
-                      ? "bell.badge.fill"
-                      : "bell.slash.fill")
-                    .foregroundStyle(viewModel.uiState.hasAPNsToken ? Color.green : Color.secondary)
-                    .font(.title3)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Push Notifications")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text(viewModel.uiState.hasAPNsToken ? "Registered" : "Not registered")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
+    private func buildSections() -> some View {
+        List {
+            SettingsNotificationsSection(hasAPNsToken: viewModel.uiState.hasAPNsToken)
+            SettingsNetworkSection(uiState: viewModel.uiState)
+            SettingsPreferencesSection(uiState: viewModel.uiState)
+            SettingsAboutSection()
+            SettingsSupportSection(rateAppURL: viewModel.uiState.rateAppURL)
         }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Network
-
-    private func buildNetworkRow() -> some View {
-        Button {
-            coordinator.navigateToNetwork()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "network")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Network")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text(BDKNetworkConfig.networkName.capitalized)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Sync Mode
-
-    private func buildSyncModeRow() -> some View {
-        Button {
-            coordinator.navigateToSyncMode()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Sync Mode")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text(viewModel.uiState.preferredSyncMode.displayName)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Balance Format
-
-    private func buildBalanceFormatRow() -> some View {
-        Button {
-            coordinator.navigateToBalanceFormat()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "bitcoinsign.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Balance Format")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text(viewModel.uiState.preferredBalanceFormat.displayName)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Fiat Currency
-
-    private func buildFiatCurrencyRow() -> some View {
-        Button {
-            coordinator.navigateToFiatCurrency()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "dollarsign.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Fiat Price Preferred")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text("\(viewModel.uiState.preferredCurrency.flag) \(viewModel.uiState.preferredCurrency.displayName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Bitcoin Whitepaper
-
-    private func buildBitcoinWhitepaperRow() -> some View {
-        Button {
-            coordinator.navigateToBitcoinWhitepaper()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.text.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.orange)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Bitcoin Whitepaper")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text("By Satoshi Nakamoto")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Project on GitHub
-
-    private func buildProjectOnGitHubRow() -> some View {
-        Link(destination: URL(string: "https://github.com/r1b2ns/ios-satstack")!) {
-            HStack(spacing: 12) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Project on GitHub")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text("View the source code")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "arrow.up.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.primary)
-    }
-
-    // MARK: - Open Source Software
-
-    private func buildOpenSourceRow() -> some View {
-        Button {
-            coordinator.navigateToOpenSourceSoftware()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "shippingbox.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Open Source Software")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text("Acknowledgements")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Buy Me a Coffee
-
-    private func buildBuyMeACoffeeRow() -> some View {
-        Button {
-            coordinator.navigateToBuyMeACoffee()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "cup.and.saucer.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Buy Me a Coffee")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text("Support the developer")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
-    }
-
-    // MARK: - Rate App
-
-    private func buildRateAppRow() -> some View {
-        Button {
-            requestReview()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "star.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Rate the App")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text("Leave a review on the App Store")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "arrow.up.right")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-            }
-        }
-        .foregroundStyle(.foreground)
     }
 }
 
@@ -398,21 +66,25 @@ private extension View {
         self.navigationDestination(for: SettingsRoute.self) { route in
             switch route {
             case .notifications:
-                Text("Notifications")
+                NotificationsViewFactory.build()
             case .about:
-                Text("About")
+                AboutViewFactory.build()
             case .network:
-                NetworkStatusView()
+                NetworkStatusViewFactory.build()
             case .openSourceSoftware:
                 OpenSourceView()
+            #if WALLET_ENABLED
             case .buyMeACoffee:
                 BuyMeACoffeeView()
+            #endif
             case .fiatCurrency:
                 FiatCurrencyView()
             case .balanceFormat:
                 BalanceFormatView()
+            #if WALLET_ENABLED
             case .syncMode:
                 SyncModeView()
+            #endif
             case .bitcoinWhitepaper:
                 BitcoinWhitepaperView()
             }

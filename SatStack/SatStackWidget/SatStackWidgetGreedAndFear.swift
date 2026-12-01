@@ -6,8 +6,7 @@ import SwiftUI
 /// A single snapshot of the Fear & Greed Index for the widget timeline.
 struct GreedAndFearWidgetEntry: TimelineEntry {
     let date: Date
-    let score: Int
-    let label: String
+    let state: WidgetDataState<FearAndGreedEntry>
 }
 
 // MARK: - Timeline provider
@@ -16,19 +15,25 @@ struct GreedAndFearWidgetEntry: TimelineEntry {
 /// a one-entry timeline that refreshes every hour.
 struct GreedAndFearProvider: TimelineProvider {
 
+    /// How often a successful timeline is refreshed.
+    private static let refreshInterval: TimeInterval = 60 * 60
+
     // MARK: - Placeholder
 
     func placeholder(in context: Context) -> GreedAndFearWidgetEntry {
-        GreedAndFearWidgetEntry(date: .now, score: 50, label: "Neutral")
+        GreedAndFearWidgetEntry(date: .now, state: .current(.sample))
     }
 
     // MARK: - Snapshot
 
     func getSnapshot(in context: Context, completion: @escaping (GreedAndFearWidgetEntry) -> Void) {
-        if let cached = cachedEntry() {
-            completion(cached)
-        } else {
+        // The widget gallery shows sample data; a snapshot on the home screen shows real data.
+        guard !context.isPreview else {
             completion(placeholder(in: context))
+            return
+        }
+        Task {
+            completion(GreedAndFearWidgetEntry(date: .now, state: await resolveState()))
         }
     }
 
@@ -36,69 +41,34 @@ struct GreedAndFearProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GreedAndFearWidgetEntry>) -> Void) {
         Task {
-            do {
-                let entry = try await fetchFromAPI()
-                let timeline = Timeline(
-                    entries: [entry],
-                    policy: .after(Date().addingTimeInterval(3600)) // refresh in 1 hour
-                )
-                completion(timeline)
-            } catch {
-                // On failure, use cached data and retry sooner
-                let fallback = cachedEntry()
-                    ?? GreedAndFearWidgetEntry(date: .now, score: 50, label: "Neutral")
-                let timeline = Timeline(
-                    entries: [fallback],
-                    policy: .after(Date().addingTimeInterval(900)) // retry in 15 min
-                )
-                completion(timeline)
-            }
+            let state = await resolveState()
+            let entry = GreedAndFearWidgetEntry(date: .now, state: state)
+            let nextRefresh = WidgetEntryResolver.nextRefreshDate(for: state, refreshInterval: Self.refreshInterval)
+            completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
         }
     }
 
-    // MARK: - Network fetch
+    // MARK: - State
 
-    /// Lightweight network call to `api.alternative.me/fng/` using plain URLSession.
-    /// The widget extension cannot use the app's `NetworkManager` / `Requestable` layer.
-    private func fetchFromAPI() async throws -> GreedAndFearWidgetEntry {
-        let url = URL(string: "https://api.alternative.me/fng/")!
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetFearAndGreedResponse.self, from: data)
-
-        guard let first = response.data.first, let score = Int(first.value) else {
-            throw URLError(.cannotParseResponse)
-        }
-
-        // Persist for snapshot / fallback
-        AppGroupStore.saveFearAndGreed(first)
-
-        return GreedAndFearWidgetEntry(
-            date: .now,
-            score: score,
-            label: first.valueClassification
-        )
-    }
-
-    // MARK: - Cache
-
-    private func cachedEntry() -> GreedAndFearWidgetEntry? {
-        guard let cached = AppGroupStore.loadFearAndGreed(),
-              let score = Int(cached.value) else { return nil }
-        return GreedAndFearWidgetEntry(
-            date: .now,
-            score: score,
-            label: cached.valueClassification
+    /// The fetched index, or the last stored one with its fetch time, or `.unavailable`.
+    private func resolveState() async -> WidgetDataState<FearAndGreedEntry> {
+        await WidgetEntryResolver.resolve(
+            fetch: WidgetDataFetcher.fearAndGreed,
+            lastKnown: { AppGroupStore.loadFearAndGreed() }
         )
     }
 }
 
-// MARK: - Lightweight response model (widget-only)
+// MARK: - Sample data
 
-/// Minimal decodable wrapper used exclusively by the widget's URLSession call.
-/// The full `FearAndGreedIndexResponse` lives in the main app target and
-/// depends on `Requestable`, which is unavailable in the widget extension.
-private struct WidgetFearAndGreedResponse: Decodable {
-    let data: [FearAndGreedEntry]
+private extension FearAndGreedEntry {
+    /// Only for the placeholder and the widget gallery.
+    static let sample = FearAndGreedEntry(
+        value: "50",
+        valueClassification: "Neutral",
+        timestamp: "0",
+        timeUntilUpdate: nil
+    )
 }
 
 // MARK: - Widget view
@@ -110,11 +80,24 @@ struct GreedAndFearWidgetView: View {
 
     @Environment(\.widgetFamily) private var family
 
+    /// Point size of the score: 32 at the default text size, scaled with Dynamic Type.
+    @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 32
+
+    init(entry: GreedAndFearWidgetEntry) {
+        self.entry = entry
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            buildHeader()
-            if family != .systemSmall {
-                buildColorBand()
+            if let index = entry.state.value, let score = index.score {
+                buildHeader(label: index.displayClassification, score: score)
+                if family != .systemSmall {
+                    buildColorBand(score: score)
+                        // The score and its band name already say what the band shows.
+                        .accessibilityHidden(true)
+                }
+            } else {
+                buildUnavailableHeader()
             }
         }
         .padding(family == .systemSmall ? 4 : 8)
@@ -122,40 +105,54 @@ struct GreedAndFearWidgetView: View {
 
     // MARK: - Header
 
-    private func buildHeader() -> some View {
+    private func buildHeader(label: String, score: Int) -> some View {
         HStack(alignment: .top) {
-            buildTitleStack()
+            buildTitleStack(label: label, score: score)
             Spacer()
-            buildScoreLabel()
+            buildScoreLabel(score)
         }
     }
 
-    private func buildTitleStack() -> some View {
+    private func buildTitleStack(label: String, score: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Greed & Fear")
-                .font(.caption2)
-                .fontWeight(.semibold)
-                .foregroundStyle(.secondary)
-            Text(entry.label)
+            buildTitle()
+            Text(label)
                 .font(.caption)
                 .fontWeight(.medium)
-                .foregroundStyle(scoreColor)
+                .foregroundStyle(scoreColor(score))
+            if let fetchedAt = entry.state.lastUpdated {
+                WidgetLastUpdatedLabel(fetchedAt: fetchedAt)
+            }
         }
     }
 
-    private func buildScoreLabel() -> some View {
-        Text("\(entry.score)")
-            .font(.system(size: 32, weight: .bold, design: .rounded))
-            .foregroundStyle(scoreColor)
+    private func buildUnavailableHeader() -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            buildTitle()
+            WidgetUnavailableLabel()
+        }
+    }
+
+    private func buildTitle() -> some View {
+        Text("Greed & Fear")
+            .font(.caption2)
+            .fontWeight(.semibold)
+            .foregroundStyle(.secondary)
+    }
+
+    private func buildScoreLabel(_ score: Int) -> some View {
+        Text("\(score)")
+            .font(.system(size: scoreSize, weight: .bold, design: .rounded))
+            .foregroundStyle(scoreColor(score))
     }
 
     // MARK: - Color band
 
-    private func buildColorBand() -> some View {
+    private func buildColorBand(score: Int) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 buildGradientCapsule()
-                buildIndicator(in: proxy)
+                buildIndicator(score: score, in: proxy)
             }
         }
         .frame(height: 16)
@@ -172,8 +169,8 @@ struct GreedAndFearWidgetView: View {
             .padding(.vertical, 4)
     }
 
-    private func buildIndicator(in proxy: GeometryProxy) -> some View {
-        let clamped  = min(max(entry.score, 0), 100)
+    private func buildIndicator(score: Int, in proxy: GeometryProxy) -> some View {
+        let clamped  = min(max(score, 0), 100)
         let position = proxy.size.width * (Double(clamped) / 100.0)
         return Circle()
             .fill(.white)
@@ -184,8 +181,8 @@ struct GreedAndFearWidgetView: View {
 
     // MARK: - Score color
 
-    private var scoreColor: Color {
-        switch entry.score {
+    private func scoreColor(_ score: Int) -> Color {
+        switch score {
         case 0..<25:  return .red
         case 25..<50: return .orange
         case 50..<75: return .yellow

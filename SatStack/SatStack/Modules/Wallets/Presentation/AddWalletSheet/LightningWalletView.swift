@@ -22,8 +22,7 @@ struct LightningWalletView: View {
     // MARK: - Icon
 
     private func buildIcon() -> some View {
-        Image(systemName: "bolt.fill")
-            .font(.system(size: 56))
+        ScaledSymbol(systemName: "bolt.fill", size: 56)
             .foregroundStyle(.yellow)
     }
 

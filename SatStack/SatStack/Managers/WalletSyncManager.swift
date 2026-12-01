@@ -14,10 +14,10 @@ enum WalletSyncEvent {
     case syncStateChanged(walletId: UUID, state: WalletSyncState)
 
     /// A batch or individual sync completed with a new balance.
-    case balanceUpdated(walletId: UUID, balanceSats: UInt64)
+    case balanceUpdated(walletId: UUID, balance: WalletBalance)
 
     /// A detail-view sync completed with both balance and transactions.
-    case selectedWalletSynced(walletId: UUID, balanceSats: UInt64, transactions: [WalletTransaction])
+    case selectedWalletSynced(walletId: UUID, balance: WalletBalance, transactions: [WalletTransaction])
 
     /// The wallet was recently synced and the cooldown is still active.
     case cooldownActive(walletId: UUID)
@@ -51,6 +51,11 @@ protocol WalletSyncManagerProtocol: AnyObject {
     func syncAllWallets(_ wallets: [Wallet]) async
 
     /// Kicks off a background sync for a single newly added wallet.
+    ///
+    /// Main-actor isolated like the sync bookkeeping it updates: it starts the sync
+    /// synchronously, so (unlike the `async` requirements) it cannot hop to the main
+    /// actor on its own.
+    @MainActor
     func syncNewWallet(_ wallet: Wallet)
 
     /// Syncs a wallet for the detail view, returning balance and transactions.
@@ -90,6 +95,12 @@ protocol WalletSyncManagerProtocol: AnyObject {
 /// ignores the cooldown.
 final class WalletSyncManager: WalletSyncManagerProtocol {
 
+    // MARK: - Shared instance
+
+    /// The instance shared by the wallets screen and the background sync, so both see —
+    /// and never duplicate — each other's syncs.
+    static let shared = WalletSyncManager()
+
     // MARK: - Published events
 
     private let eventSubject = PassthroughSubject<WalletSyncEvent, Never>()
@@ -111,8 +122,20 @@ final class WalletSyncManager: WalletSyncManagerProtocol {
 
     // MARK: - Internal state
 
-    /// Per-wallet sync tasks, keyed by wallet ID for cancellation on deletion.
-    private var syncTasks = [UUID: Task<Void, Never>]()
+    /// A running sync of one wallet. `id` tells it apart from a later sync of the same wallet.
+    private struct ActiveSync {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    /// The sync running for each wallet, whichever operation started it. A wallet with an
+    /// entry is "already syncing": no other sync is started for it, and `cancelSync(for:)`
+    /// cancels it.
+    private var activeSyncs = [UUID: ActiveSync]()
+
+    /// Wallets waiting for their turn in a running batch (`syncAllWallets` /
+    /// `fullScanAllWallets`). They also count as already syncing.
+    private var queuedWalletIds = Set<UUID>()
 
     /// Tracks when each wallet last completed a successful sync.
     private var lastSyncDates = [UUID: Date]()
@@ -152,126 +175,40 @@ final class WalletSyncManager: WalletSyncManagerProtocol {
         return .syncing(progress: progress)
     }
 
+    /// True while the wallet is syncing or waiting in a batch.
+    @MainActor
+    private func isSyncing(_ walletId: UUID) -> Bool {
+        activeSyncs[walletId] != nil || queuedWalletIds.contains(walletId)
+    }
+
     // MARK: - syncAllWallets
 
     @MainActor
     func syncAllWallets(_ wallets: [Wallet]) async {
-        guard !wallets.isEmpty else { return }
-
-        // Mark every wallet as queued so the UI shows they are waiting.
-        for wallet in wallets {
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .queued))
-        }
-
-        // Single service instance — one Electrum connection at a time.
-        let service = walletServiceFactory()
-
-        for wallet in wallets {
-            guard !Task.isCancelled else { break }
-
-            // Promote from queued → syncing now that this wallet's turn has arrived.
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .syncing(progress: nil)))
-
-            do {
-                let walletId = wallet.id
-                let result = try await service.syncWallet(wallet) { [weak self] progress in
-                    Task { @MainActor in
-                        self?.eventSubject.send(.syncStateChanged(walletId: walletId, state: .syncing(progress: progress)))
-                    }
-                }
-
-                eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .synced))
-                eventSubject.send(.balanceUpdated(walletId: wallet.id, balanceSats: result.balance))
-                eventSubject.send(.transactionsUpdated(walletId: wallet.id, transactions: result.transactions))
-                lastSyncDates[wallet.id] = Date()
-
-                Log.print.info("[BDK] Sync completed for wallet '\(wallet.name)' — balance: \(result.balance) sats, \(result.transactions.count) txs")
-            } catch {
-                eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .failed(error.localizedDescription)))
-                eventSubject.send(.syncFailed(walletId: wallet.id, error: error.localizedDescription))
-                Log.print.error("[BDK] Sync failed for wallet '\(wallet.name)': \(error.localizedDescription)")
-            }
-        }
+        await runBatch(wallets, fullScan: false)
     }
 
     // MARK: - fullScanAllWallets
 
     @MainActor
     func fullScanAllWallets(_ wallets: [Wallet]) async {
-        guard !wallets.isEmpty else { return }
-
-        for wallet in wallets {
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .queued))
-        }
-
-        let service = walletServiceFactory()
-
-        for wallet in wallets {
-            guard !Task.isCancelled else { break }
-
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .syncing(progress: nil)))
-
-            do {
-                let walletId = wallet.id
-                let result = try await service.fullScanWallet(wallet) { [weak self] progress in
-                    Task { @MainActor in
-                        self?.eventSubject.send(.syncStateChanged(walletId: walletId, state: self?.syncState(fromProgress: progress) ?? .syncing(progress: nil)))
-                    }
-                }
-
-                eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .synced))
-                eventSubject.send(.balanceUpdated(walletId: wallet.id, balanceSats: result.balance))
-                eventSubject.send(.transactionsUpdated(walletId: wallet.id, transactions: result.transactions))
-                lastSyncDates[wallet.id] = Date()
-
-                Log.print.info("[BDK] Full scan completed for wallet '\(wallet.name)' — balance: \(result.balance) sats, \(result.transactions.count) txs")
-            } catch {
-                eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .failed(error.localizedDescription)))
-                eventSubject.send(.syncFailed(walletId: wallet.id, error: error.localizedDescription))
-                Log.print.error("[BDK] Full scan failed for wallet '\(wallet.name)': \(error.localizedDescription)")
-            }
-        }
+        await runBatch(wallets, fullScan: true)
     }
 
     // MARK: - syncNewWallet
 
     @MainActor
     func syncNewWallet(_ wallet: Wallet) {
-        eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .syncing(progress: nil)))
-
-        syncTasks[wallet.id] = Task { [weak self] in
-            guard let self else { return }
-            let service = self.walletServiceFactory()
-            do {
-                let balance = try await service.fetchWalletBalance(for: wallet) { [self] progress in
-                    Task { @MainActor in
-                        self.eventSubject.send(.syncStateChanged(walletId: wallet.id, state: self.syncState(fromProgress: progress)))
-                    }
-                }
-                await MainActor.run {
-                    self.eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .synced))
-                    self.eventSubject.send(.balanceUpdated(walletId: wallet.id, balanceSats: balance))
-                    self.lastSyncDates[wallet.id] = Date()
-                    self.syncTasks.removeValue(forKey: wallet.id)
-                    Log.print.info("[BDK] Sync completed for new wallet '\(wallet.name)' — balance: \(balance) sats")
-                }
-            } catch {
-                await MainActor.run {
-                    self.eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .failed(error.localizedDescription)))
-                    self.eventSubject.send(.syncFailed(walletId: wallet.id, error: error.localizedDescription))
-                    self.syncTasks.removeValue(forKey: wallet.id)
-                    Log.print.error("[BDK] Sync failed for new wallet '\(wallet.name)': \(error.localizedDescription)")
-                }
-            }
-        }
+        guard !isSyncing(wallet.id) else { return }
+        startSync(of: wallet, fullScan: false, service: walletServiceFactory(), deliversToDetailView: false)
     }
 
     // MARK: - syncSelectedWallet
 
     @MainActor
     func syncSelectedWallet(_ wallet: Wallet) async {
-        // Check if already syncing.
-        if syncTasks[wallet.id] != nil {
+        // A batch, a new-wallet sync or an earlier selection is already on it.
+        if isSyncing(wallet.id) {
             eventSubject.send(.alreadySyncing(walletId: wallet.id))
             Log.print.info("[Sync] Wallet '\(wallet.name)' is already syncing")
             return
@@ -285,64 +222,141 @@ final class WalletSyncManager: WalletSyncManagerProtocol {
             return
         }
 
-        eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .syncing(progress: nil)))
-
-        do {
-            let walletId = wallet.id
-            let result = try await detailSyncService.syncWallet(wallet) { [weak self] progress in
-                Task { @MainActor in
-                    self?.eventSubject.send(.syncStateChanged(walletId: walletId, state: .syncing(progress: progress)))
-                }
-            }
-
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .synced))
-            eventSubject.send(.selectedWalletSynced(walletId: wallet.id, balanceSats: result.balance, transactions: result.transactions))
-            lastSyncDates[wallet.id] = Date()
-
-            Log.print.info("[BDK] Detail sync completed for wallet '\(wallet.name)' — balance: \(result.balance) sats")
-        } catch {
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .failed(error.localizedDescription)))
-            eventSubject.send(.syncFailed(walletId: wallet.id, error: error.localizedDescription))
-            Log.print.error("[BDK] Detail sync failed for wallet '\(wallet.name)': \(error.localizedDescription)")
-        }
+        await startSync(of: wallet, fullScan: false, service: detailSyncService, deliversToDetailView: true).value
     }
 
     // MARK: - fullScanSelectedWallet
 
     @MainActor
     func fullScanSelectedWallet(_ wallet: Wallet) async {
-        // Cancel any existing sync for this wallet before starting a full scan.
-        syncTasks[wallet.id]?.cancel()
-        syncTasks.removeValue(forKey: wallet.id)
+        // The full scan replaces any sync of this wallet: a queued one leaves its batch, a
+        // running one is cancelled. A BDK call already in progress still finishes first —
+        // the full scan waits for it on the wallet's queue — but its result is discarded.
+        queuedWalletIds.remove(wallet.id)
+        activeSyncs[wallet.id]?.task.cancel()
 
-        eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .syncing(progress: nil)))
-
-        do {
-            let walletId = wallet.id
-            let result = try await detailSyncService.fullScanWallet(wallet) { [weak self] progress in
-                Task { @MainActor in
-                    self?.eventSubject.send(.syncStateChanged(walletId: walletId, state: self?.syncState(fromProgress: progress) ?? .syncing(progress: nil)))
-                }
-            }
-
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .synced))
-            eventSubject.send(.selectedWalletSynced(walletId: wallet.id, balanceSats: result.balance, transactions: result.transactions))
-            lastSyncDates[wallet.id] = Date()
-
-            Log.print.info("[BDK] Full scan completed for wallet '\(wallet.name)' — balance: \(result.balance) sats")
-        } catch {
-            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .failed(error.localizedDescription)))
-            eventSubject.send(.syncFailed(walletId: wallet.id, error: error.localizedDescription))
-            Log.print.error("[BDK] Full scan failed for wallet '\(wallet.name)': \(error.localizedDescription)")
-        }
+        await startSync(of: wallet, fullScan: true, service: detailSyncService, deliversToDetailView: true).value
     }
 
     // MARK: - cancelSync
 
     func cancelSync(for walletId: UUID) {
-        syncTasks[walletId]?.cancel()
-        syncTasks.removeValue(forKey: walletId)
+        activeSyncs[walletId]?.task.cancel()
+        activeSyncs.removeValue(forKey: walletId)
+        queuedWalletIds.remove(walletId)
         lastSyncDates.removeValue(forKey: walletId)
+    }
+
+    // MARK: - Sync execution
+
+    /// Syncs `wallets` one at a time with a single service instance (one Electrum
+    /// connection at a time). Wallets already syncing are left to that sync.
+    @MainActor
+    private func runBatch(_ wallets: [Wallet], fullScan: Bool) async {
+        let batch = wallets.filter { !isSyncing($0.id) }
+        guard !batch.isEmpty else { return }
+
+        // Mark every wallet as queued so the UI shows they are waiting.
+        for wallet in batch {
+            queuedWalletIds.insert(wallet.id)
+            eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .queued))
+        }
+
+        let service = walletServiceFactory()
+
+        for wallet in batch {
+            // Gone from the queue: deleted, or taken over by a full scan of that wallet.
+            guard queuedWalletIds.remove(wallet.id) != nil else { continue }
+
+            guard !Task.isCancelled else {
+                eventSubject.send(.syncStateChanged(walletId: wallet.id, state: .idle))
+                continue
+            }
+
+            await startSync(of: wallet, fullScan: fullScan, service: service, deliversToDetailView: false).value
+        }
+    }
+
+    /// Starts syncing one wallet and registers the sync in `activeSyncs` before returning,
+    /// so it immediately counts as already syncing. Await the returned task's `value`
+    /// to wait for it.
+    ///
+    /// A cancelled sync (wallet deleted, or replaced by a full scan) publishes nothing
+    /// once it ends: its outcome no longer describes the wallet.
+    ///
+    /// Progress reaches the main actor in separate tasks — BDK's script inspector even
+    /// delays some — so it can arrive after the sync ended. Such late progress is dropped:
+    /// it would flip a `.synced` wallet back to `.syncing`, and a wallet stuck there is
+    /// skipped by every later sync and cannot send.
+    ///
+    /// - Parameter deliversToDetailView: Publishes `.selectedWalletSynced` instead of
+    ///   `.balanceUpdated` + `.transactionsUpdated`.
+    @MainActor
+    @discardableResult
+    private func startSync(
+        of wallet: Wallet,
+        fullScan: Bool,
+        service: any WalletServiceProtocol,
+        deliversToDetailView: Bool
+    ) -> Task<Void, Never> {
+        let walletId = wallet.id
+        let syncId = UUID()
+        let label = fullScan ? "Full scan" : "Sync"
+        eventSubject.send(.syncStateChanged(walletId: walletId, state: .syncing(progress: nil)))
+
+        let task = Task { @MainActor [weak self] in
+            defer { self?.endSync(syncId, of: walletId) }
+
+            let onProgress: @Sendable (Double?) -> Void = { [weak self] progress in
+                Task { @MainActor in
+                    guard let self, self.isRunning(syncId, of: walletId) else { return }
+                    self.eventSubject.send(.syncStateChanged(walletId: walletId, state: self.syncState(fromProgress: progress)))
+                }
+            }
+
+            do {
+                let result = fullScan
+                    ? try await service.fullScanWallet(wallet, onProgress: onProgress)
+                    : try await service.syncWallet(wallet, onProgress: onProgress)
+                guard let self, !Task.isCancelled else { return }
+
+                self.eventSubject.send(.syncStateChanged(walletId: walletId, state: .synced))
+                if deliversToDetailView {
+                    self.eventSubject.send(.selectedWalletSynced(walletId: walletId, balance: result.balance, transactions: result.transactions))
+                } else {
+                    self.eventSubject.send(.balanceUpdated(walletId: walletId, balance: result.balance))
+                    self.eventSubject.send(.transactionsUpdated(walletId: walletId, transactions: result.transactions))
+                }
+                self.lastSyncDates[walletId] = Date()
+                Log.print.info("[BDK] \(label) completed for wallet '\(wallet.name)' — balance: \(result.balance.totalSats) sats (\(result.balance.pendingSats) pending), \(result.transactions.count) txs")
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+
+                self.eventSubject.send(.syncStateChanged(walletId: walletId, state: .failed(error.localizedDescription)))
+                self.eventSubject.send(.syncFailed(walletId: walletId, error: error.localizedDescription))
+                Log.print.error("[BDK] \(label) failed for wallet '\(wallet.name)': \(error.localizedDescription)")
+            }
+        }
+
+        // Registered before the task can run: it starts on the main actor only after this returns.
+        activeSyncs[walletId] = ActiveSync(id: syncId, task: task)
+        return task
+    }
+
+    /// True while `syncId` is the wallet's registered sync: it has not ended, been
+    /// cancelled or been replaced.
+    @MainActor
+    private func isRunning(_ syncId: UUID, of walletId: UUID) -> Bool {
+        activeSyncs[walletId]?.id == syncId
+    }
+
+    /// Unregisters a finished sync. A newer sync of the wallet (e.g. a full scan that
+    /// replaced it) keeps its entry.
+    @MainActor
+    private func endSync(_ syncId: UUID, of walletId: UUID) {
+        if isRunning(syncId, of: walletId) {
+            activeSyncs.removeValue(forKey: walletId)
+        }
     }
 
     // MARK: - reloadServices

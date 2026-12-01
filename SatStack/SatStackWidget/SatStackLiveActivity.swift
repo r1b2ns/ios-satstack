@@ -21,9 +21,16 @@ struct SatStackLiveActivity: Widget {
                         Image(systemName: "bitcoinsign.circle.fill")
                             .foregroundStyle(.orange)
                             .font(.title3)
+                            .accessibilityHidden(true)
                         Text(context.state.txId.txTruncated())
                             .font(.system(.caption, design: .monospaced))
                             .lineLimit(1)
+                            // VoiceOver reads a shortened ID; the full one stays in "More Content".
+                            .accessibilityLabel(Text(TransactionIdFormatter.accessibilityLabel(for: context.state.txId)))
+                            .accessibilityCustomContent(
+                                Text(TransactionIdFormatter.fullIdLabel),
+                                Text(verbatim: context.state.txId)
+                            )
                     }
                 }
 
@@ -44,6 +51,7 @@ struct SatStackLiveActivity: Widget {
                         Label("\(context.state.confirmations)", systemImage: "checkmark.seal.fill")
                             .font(.caption2)
                             .foregroundStyle(context.state.status.color)
+                            .accessibilityLabel(Text("\(context.state.confirmations) confirmations"))
 
                         if let fee = context.state.feeSats {
                             Label("\(fee) sats", systemImage: "bolt.fill")
@@ -59,15 +67,22 @@ struct SatStackLiveActivity: Widget {
                 Image(systemName: "bitcoinsign.circle.fill")
                     .foregroundStyle(.orange)
                     .font(.caption)
+                    .accessibilityHidden(true)
 
             } compactTrailing: {
                 HStack(spacing: 3) {
-                    Circle()
-                        .fill(context.state.status.color)
-                        .frame(width: 6, height: 6)
+                    StatusDot(
+                        color: context.state.status.color,
+                        symbol: context.state.status.symbolName,
+                        diameter: 6
+                    )
                     Text("\(context.state.confirmations)")
                         .font(.caption2.monospacedDigit())
                 }
+                // The dot's color is the only on-screen cue for the status.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(context.state.status.label))
+                .accessibilityValue(Text("\(context.state.confirmations) confirmations"))
 
             } minimal: {
                 Image(systemName: "bitcoinsign.circle.fill")
@@ -126,6 +141,7 @@ private struct LockScreenView: View {
                     Image(systemName: "bolt.fill")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text("\(fee) sats")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -145,6 +161,10 @@ private struct LockScreenView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
+        // The bar shows progress by position and color only: read it as text.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(context.state.status.label))
+        .accessibilityValue(Text("\(context.state.confirmations) confirmations"))
     }
 
     func buildProgressLabels() -> some View {
@@ -215,13 +235,13 @@ private struct LockScreenView: View {
             switch context.state.blockPosition {
             case .nextBlock:   return 5.0 / 12.0   // ~0.417 — right edge of left half
             case .secondBlock: return 3.0 / 12.0   // 0.25   — centre of left half
-            case .other, nil:  return 1.0 / 12.0   // ~0.083 — far left
+            case .other, .unknown, nil: return 1.0 / 12.0   // ~0.083 — far left
             }
         case .confirmed:
             guard context.state.confirmations > 0 else { return 7.0 / 12.0 }
             let slot = min(context.state.confirmations - 1, 2)
             return (7.0 + Double(slot) * 2.0) / 12.0  // 7/12, 9/12, 11/12
-        case .failed, .notFound:
+        case .failed, .notFound, .unknown:
             return 1.0 / 12.0
         }
     }
@@ -234,6 +254,7 @@ private struct LockScreenView: View {
             Image(systemName: confirmed ? "checkmark.circle.fill" : "clock")
                 .font(.caption2)
                 .foregroundStyle(confirmed ? Color.purple : Color.secondary)
+                .accessibilityHidden(true)
             Text(footerText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -257,15 +278,17 @@ private struct LockScreenView: View {
         switch context.state.status {
         case .pending:
             if let minutes = context.state.estimatedMinutes {
-                return "~\(minutes) min until confirmation"
+                return String(localized: "~\(minutes) min until confirmation")
             }
-            return "Awaiting confirmation"
+            return String(localized: "Awaiting confirmation")
         case .confirmed:
-            return "Transaction confirmed"
+            return String(localized: "Transaction confirmed")
         case .failed:
-            return "Transaction failed"
+            return String(localized: "Transaction failed")
         case .notFound:
-            return "Transaction not found"
+            return String(localized: "Transaction not found")
+        case .unknown:
+            return String(localized: "Status unavailable")
         }
     }
 }
@@ -277,9 +300,7 @@ private struct StatusBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Circle()
-                .fill(status.color)
-                .frame(width: 7, height: 7)
+            StatusDot(color: status.color, symbol: status.symbolName, diameter: 7)
             Text(status.label)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(status.color)
@@ -299,6 +320,18 @@ private extension TransactionStatus {
         case .confirmed: return .purple
         case .failed:    return .red
         case .notFound:  return .gray
+        case .unknown:   return .gray
+        }
+    }
+
+    /// Replaces the colored dot when "Differentiate Without Color" is on.
+    var symbolName: String {
+        switch self {
+        case .pending:   return "clock.fill"
+        case .confirmed: return "checkmark.circle.fill"
+        case .failed:    return "xmark.circle.fill"
+        case .notFound:  return "questionmark.circle.fill"
+        case .unknown:   return "questionmark.circle.fill"
         }
     }
 }
@@ -306,12 +339,13 @@ private extension TransactionStatus {
 private extension Double {
     /// Formats a BTC value using the user's preferred balance display format.
     ///
-    /// Reads `UserDefaults.standard` with the same key as the main app.
-    /// Falls back to BTC format for the `.fiat` case, since price data
-    /// is not available in the widget extension.
+    /// Reads the App Group defaults, where the main app mirrors the preference
+    /// under the same key. Falls back to BTC format for the `.fiat` case, since
+    /// price data is not available in the widget extension.
     var balanceFormatted: String {
-        let sats = UInt64(abs(self) * 100_000_000)
-        switch UserDefaults.standard.string(forKey: "preferredBalanceFormat") {
+        // Round instead of truncating: 0.29 BTC is 28,999,999.999… in binary floating point.
+        let sats = UInt64((abs(self) * 100_000_000).rounded())
+        switch AppGroupStore.preferredBalanceFormatRawValue() {
         case "sats":
             let formatter = NumberFormatter()
             formatter.numberStyle = .decimal
@@ -329,61 +363,6 @@ private extension Double {
         }
     }
 }
-
-extension UInt64 {
-    private var numberFormatter: NumberFormatter {
-        let numberFormatter = NumberFormatter()
-        numberFormatter.numberStyle = .decimal
-        numberFormatter.usesGroupingSeparator = true
-        numberFormatter.groupingSeparator = ","
-        numberFormatter.generatesDecimalNumbers = false
-
-        return numberFormatter
-    }
-
-    func formattedSatoshis() -> String {
-        if self == 0 {
-            return "0.00 000 000"
-        } else {
-            // Convert satoshis to BTC (1 BTC = 100,000,000 sats)
-            let btcValue = Double(self) / 100_000_000.0
-
-            // Format BTC value to exactly 8 decimal places
-            let btcString = String(format: "%.8f", btcValue)
-
-            // Split the string at the decimal point
-            let parts = btcString.split(separator: ".")
-            guard parts.count == 2 else { return btcString }
-
-            let wholePart = String(parts[0])
-            let decimalPart = String(parts[1])
-
-            // Ensure decimal part is exactly 8 digits
-            let paddedDecimal = decimalPart.padding(toLength: 8, withPad: "0", startingAt: 0)
-
-            // Format as XX.XX XXX XXX
-            let first = paddedDecimal.prefix(2)
-            let second = paddedDecimal.dropFirst(2).prefix(3)
-            let third = paddedDecimal.dropFirst(5).prefix(3)
-
-            let formattedBalance = "\(wholePart).\(first) \(second) \(third)"
-
-            return formattedBalance
-        }
-    }
-
-    func formattedBip177() -> String {
-        if self != .zero && self >= 1_000_000 && self % 1_000_000 == .zero {
-            return "\(self / 1_000_000)M"
-
-        } else if self != .zero && self % 1_000 == 0 {
-            return "\(self / 1_000)K"
-        }
-
-        return numberFormatter.string(from: NSNumber(value: self)) ?? "0"
-    }
-}
-
 
 private extension String {
     /// Displays the first and last N characters of a hash/address separated by "…".

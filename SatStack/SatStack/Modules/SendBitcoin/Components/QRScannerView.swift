@@ -38,6 +38,7 @@ struct QRScannerView: View {
                 .foregroundStyle(.white)
                 .padding()
         }
+        .accessibilityLabel("Close")
     }
 }
 

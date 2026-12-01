@@ -38,9 +38,11 @@ struct BalanceFormatView: View {
                     Image(systemName: "checkmark")
                         .foregroundStyle(Color.accentColor)
                         .fontWeight(.semibold)
+                        .accessibilityHidden(true)
                 }
             }
         }
         .foregroundStyle(.primary)
+        .accessibilityAddTraits(selectedFormat == format ? .isSelected : [])
     }
 }

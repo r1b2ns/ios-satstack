@@ -28,6 +28,7 @@ struct FiatCurrencyView: View {
                 Text(currency.flag)
                     .font(.title2)
                     .frame(width: 36)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(currency.rawValue)
@@ -44,13 +45,14 @@ struct FiatCurrencyView: View {
             }
         }
         .foregroundStyle(.primary)
+        .accessibilityAddTraits(selectedCurrency == currency ? .isSelected : [])
     }
 
     @ViewBuilder
     private func buildTrailing(for currency: FiatCurrency) -> some View {
         HStack(spacing: 12) {
-            if let prices {
-                Text(currency.formattedPrice(currency.price(from: prices)))
+            if let price = prices.flatMap(currency.price(from:)) {
+                Text(currency.formattedPrice(price))
                     .font(.subheadline)
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
@@ -59,6 +61,7 @@ struct FiatCurrencyView: View {
                 Image(systemName: "checkmark")
                     .foregroundStyle(Color.accentColor)
                     .fontWeight(.semibold)
+                    .accessibilityHidden(true)
             }
         }
     }

@@ -2,10 +2,11 @@ import SwiftUI
 
 // MARK: - ReviewTransactionView
 
-/// Read-only summary of the composed Bitcoin transaction before broadcasting.
+/// Read-only summary of the built transaction before it is signed and broadcast.
 ///
-/// Shows recipient address, amount, network fee breakdown, and total cost.
-/// The "Send" button is a placeholder until BDK transaction signing is wired up.
+/// Every value comes from `uiState.preparedTransaction` — the transaction that "Send"
+/// signs and broadcasts unchanged — so the fee shown is the fee paid. An unusually high
+/// fee must be explicitly acknowledged before "Send" is enabled.
 struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     @ObservedObject var viewModel: ViewModel
@@ -24,6 +25,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
         }
         .navigationTitle("Review Transaction")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(viewModel.uiState.isBroadcasting)
         .background(Color(.systemGroupedBackground))
         .onChange(of: viewModel.uiState.broadcastTxId) { _, txid in
             if txid != nil {
@@ -48,6 +50,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 buildAmountCard()
                 buildFeeCard()
                 buildTotalCard()
+                buildHighFeeWarningCard()
                 buildConfirmationHint()
             }
             .padding(.horizontal, 20)
@@ -59,7 +62,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     private func buildRecipientCard() -> some View {
         buildCard(title: "To") {
-            Text(viewModel.uiState.address)
+            Text(viewModel.uiState.preparedTransaction?.recipientAddress ?? "—")
                 .font(.system(.subheadline, design: .monospaced))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
@@ -85,14 +88,18 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
                         label: "Speed",
                         value: "\(option.title) · \(option.estimatedTime)"
                     )
+                }
+                if let prepared = viewModel.uiState.preparedTransaction {
                     buildRow(
                         label: "Rate",
-                        value: feeRateText(for: option)
+                        value: "\(prepared.effectiveFeeRateSatVB.formatted(.number.precision(.fractionLength(1)))) sat/vB"
+                    )
+                    buildRow(
+                        label: "Size",
+                        value: "\(prepared.vsize) vB"
                     )
                     buildDivider()
-                    if let feeSats = viewModel.estimatedFeeSats(for: option) {
-                        buildBalanceRow(label: "Fee", sats: UInt64(feeSats))
-                    }
+                    buildBalanceRow(label: "Fee", sats: prepared.feeSats)
                 }
             }
         }
@@ -107,6 +114,39 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 sats: totalSats,
                 bold: true
             )
+        }
+    }
+
+    // MARK: - High fee warning
+
+    /// Lists why the fee is unusually high and asks for an explicit acknowledgement,
+    /// without which "Send" stays disabled.
+    @ViewBuilder
+    private func buildHighFeeWarningCard() -> some View {
+        let warnings = viewModel.feeWarnings
+        if !warnings.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Unusually high fee", systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.orange)
+
+                ForEach(warnings, id: \.message) { warning in
+                    Text(warning.message)
+                        .font(.footnote)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Toggle("I understand and want to pay this fee", isOn: $viewModel.uiState.isHighFeeAcknowledged)
+                    .font(.footnote)
+                    .tint(.orange)
+                    .disabled(viewModel.uiState.isBroadcasting)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -152,16 +192,22 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "paperplane.fill")
+                    .accessibilityHidden(true)
                 Text("Send")
                     .fontWeight(.semibold)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(Color.blue)
+            .background(viewModel.isSendEnabled ? Color.blue : Color.blue.opacity(0.4))
             .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .disabled(viewModel.uiState.isBroadcasting)
+        .disabled(!viewModel.isSendEnabled)
+        .alert("Authentication Required", isPresented: $viewModel.uiState.isAuthenticationError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.uiState.errorMessage ?? "")
+        }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
@@ -170,7 +216,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
     // MARK: - Reusable card
 
     private func buildCard<Content: View>(
-        title: String,
+        title: LocalizedStringKey,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -194,7 +240,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
     private enum ValueStyle { case `default`, monospaced }
 
     private func buildRow(
-        label: String,
+        label: LocalizedStringKey,
         value: String,
         valueStyle: ValueStyle = .default,
         bold: Bool = false,
@@ -224,28 +270,14 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     // MARK: - Computed display values
 
-    /// The entered amount converted to satoshis based on the user's preferred balance format.
+    /// The reviewed amount in satoshis.
     private var amountSats: UInt64 {
-        let text = viewModel.uiState.amountText.replacingOccurrences(of: ",", with: ".")
-        guard let rawValue = Double(text) else { return 0 }
-        let amountBTC: Double
-        switch UserDefaults.standard.preferredBalanceFormat {
-        case .bitcoin, .fiat: amountBTC = rawValue
-        case .sats, .bip177:  amountBTC = rawValue / 100_000_000.0
-        }
-        return UInt64(amountBTC * 100_000_000)
+        viewModel.uiState.preparedTransaction?.amountSats ?? 0
     }
 
-    /// Total cost (amount + estimated fee) in satoshis.
+    /// Total cost (amount + real fee) in satoshis.
     private var totalSats: UInt64 {
-        guard let option = viewModel.uiState.selectedFee,
-              let feeSats = viewModel.estimatedFeeSats(for: option) else { return amountSats }
-        return amountSats + UInt64(feeSats)
-    }
-
-    private func feeRateText(for option: FeeOption) -> String {
-        guard let rate = viewModel.feeRate(for: option) else { return "—" }
-        return "\(rate) sat/vB"
+        viewModel.uiState.preparedTransaction?.totalSats ?? 0
     }
 
     // MARK: - Balance row
@@ -254,7 +286,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
     /// When the preference is `.fiat`, falls back to BTC since transaction
     /// amounts are denominated in bitcoin.
     private func buildBalanceRow(
-        label: String,
+        label: LocalizedStringKey,
         sats: UInt64,
         bold: Bool = false
     ) -> some View {

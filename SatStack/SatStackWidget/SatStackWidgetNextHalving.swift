@@ -5,10 +5,7 @@ import SwiftUI
 
 struct NextHalvingWidgetEntry: TimelineEntry {
     let date: Date
-    let blocksUntil: Int
-    let nextHalvingHeight: Int
-    let estimatedDate: Date
-    let epochProgress: Double
+    let state: WidgetDataState<HalvingInfo>
 }
 
 // MARK: - Timeline provider
@@ -17,109 +14,51 @@ struct NextHalvingWidgetEntry: TimelineEntry {
 /// next halving info.
 struct NextHalvingProvider: TimelineProvider {
 
+    /// How often a successful timeline is refreshed.
+    private static let refreshInterval: TimeInterval = 60 * 60
+
     func placeholder(in context: Context) -> NextHalvingWidgetEntry {
-        NextHalvingWidgetEntry(
-            date: .now,
-            blocksUntil: 100_000,
-            nextHalvingHeight: 1_050_000,
-            estimatedDate: Date().addingTimeInterval(86_400 * 365),
-            epochProgress: 0.52
-        )
+        NextHalvingWidgetEntry(date: .now, state: .current(.sample))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (NextHalvingWidgetEntry) -> Void) {
-        if let cached = cachedEntry() {
-            completion(cached)
-        } else {
+        // The widget gallery shows sample data; a snapshot on the home screen shows real data.
+        guard !context.isPreview else {
             completion(placeholder(in: context))
+            return
+        }
+        Task {
+            completion(NextHalvingWidgetEntry(date: .now, state: await resolveState()))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NextHalvingWidgetEntry>) -> Void) {
         Task {
-            do {
-                let entry = try await fetchFromAPI()
-                let timeline = Timeline(
-                    entries: [entry],
-                    policy: .after(Date().addingTimeInterval(3600)) // refresh in 1 hour
-                )
-                completion(timeline)
-            } catch {
-                let fallback = cachedEntry()
-                    ?? NextHalvingWidgetEntry(
-                        date: .now,
-                        blocksUntil: 100_000,
-                        nextHalvingHeight: 1_050_000,
-                        estimatedDate: Date().addingTimeInterval(86_400 * 365),
-                        epochProgress: 0.52
-                    )
-                let timeline = Timeline(
-                    entries: [fallback],
-                    policy: .after(Date().addingTimeInterval(900)) // retry in 15 min
-                )
-                completion(timeline)
-            }
+            let state = await resolveState()
+            let entry = NextHalvingWidgetEntry(date: .now, state: state)
+            let nextRefresh = WidgetEntryResolver.nextRefreshDate(for: state, refreshInterval: Self.refreshInterval)
+            completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
         }
     }
 
-    // MARK: - Network fetch
+    // MARK: - State
 
-    private func fetchFromAPI() async throws -> NextHalvingWidgetEntry {
-        let url = URL(string: "https://mempool.space/api/v1/difficulty-adjustment")!
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetDifficultyResponse.self, from: data)
-
-        let halvingInterval = 210_000
-        let currentHeight = response.nextRetargetHeight - response.remainingBlocks
-        let nextHalvingHeight = ((currentHeight / halvingInterval) + 1) * halvingInterval
-        let blocksUntil = nextHalvingHeight - currentHeight
-
-        let avgBlockSeconds = response.timeAvg > 0
-            ? Double(response.timeAvg) / 1_000
-            : 600
-        let estimatedDate = Date().addingTimeInterval(Double(blocksUntil) * avgBlockSeconds)
-
-        let blocksIntoEpoch = currentHeight % halvingInterval
-        let epochProgress = Double(blocksIntoEpoch) / Double(halvingInterval)
-
-        let shared = SharedHalvingInfo(
-            currentBlockHeight: currentHeight,
-            nextHalvingHeight: nextHalvingHeight,
-            blocksUntil: blocksUntil,
-            estimatedDateTimestamp: estimatedDate.timeIntervalSince1970,
-            epochProgress: epochProgress
-        )
-        AppGroupStore.saveHalving(shared)
-
-        return NextHalvingWidgetEntry(
-            date: .now,
-            blocksUntil: blocksUntil,
-            nextHalvingHeight: nextHalvingHeight,
-            estimatedDate: estimatedDate,
-            epochProgress: epochProgress
-        )
-    }
-
-    // MARK: - Cache
-
-    private func cachedEntry() -> NextHalvingWidgetEntry? {
-        guard let cached = AppGroupStore.loadHalving() else { return nil }
-        return NextHalvingWidgetEntry(
-            date: .now,
-            blocksUntil: cached.blocksUntil,
-            nextHalvingHeight: cached.nextHalvingHeight,
-            estimatedDate: Date(timeIntervalSince1970: cached.estimatedDateTimestamp),
-            epochProgress: cached.epochProgress
+    /// The fetched halving info, or the last stored one with its fetch time, or `.unavailable`.
+    private func resolveState() async -> WidgetDataState<HalvingInfo> {
+        await WidgetEntryResolver.resolve(
+            fetch: WidgetDataFetcher.halvingInfo,
+            lastKnown: { AppGroupStore.loadHalving() }
         )
     }
 }
 
-// MARK: - Lightweight response model (widget-only)
+// MARK: - Sample data
 
-private struct WidgetDifficultyResponse: Decodable {
-    let nextRetargetHeight: Int
-    let remainingBlocks: Int
-    let timeAvg: Int
+private extension HalvingInfo {
+    /// Only for the placeholder and the widget gallery.
+    static var sample: HalvingInfo {
+        HalvingInfo(currentBlockHeight: 950_000, averageBlockTime: HalvingInfo.defaultBlockTime)
+    }
 }
 
 // MARK: - Widget view
@@ -130,18 +69,26 @@ struct NextHalvingWidgetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            buildIcon()
+            buildIconRow()
             buildTitle()
-            buildSubtitle()
-            buildProgressBar()
+            buildContent()
         }
         .padding(4)
     }
 
-    private func buildIcon() -> some View {
-        Image(systemName: "calendar.badge.clock")
-            .font(.largeTitle)
-            .foregroundStyle(Color.purple)
+    /// The icon, with the "last updated" time beside it for a value from an
+    /// earlier fetch (the small widget has no room for another row).
+    private func buildIconRow() -> some View {
+        HStack(alignment: .top) {
+            Image(systemName: "calendar.badge.clock")
+                .font(.largeTitle)
+                .foregroundStyle(Color.purple)
+                .accessibilityHidden(true)
+            if let fetchedAt = entry.state.lastUpdated {
+                Spacer(minLength: 4)
+                WidgetLastUpdatedLabel(fetchedAt: fetchedAt)
+            }
+        }
     }
 
     private func buildTitle() -> some View {
@@ -150,22 +97,26 @@ struct NextHalvingWidgetView: View {
             .fontWeight(.semibold)
     }
 
-    private func buildSubtitle() -> some View {
-        Text(daysLabel)
+    @ViewBuilder
+    private func buildContent() -> some View {
+        if let info = entry.state.value {
+            buildSubtitle(info)
+            buildProgressBar(info)
+        } else {
+            WidgetUnavailableLabel()
+        }
+    }
+
+    private func buildSubtitle(_ info: HalvingInfo) -> some View {
+        Text(HalvingCountdown(until: info.estimatedDate).label)
             .font(.caption)
             .foregroundStyle(.secondary)
     }
 
-    private func buildProgressBar() -> some View {
-        ProgressView(value: entry.epochProgress)
+    private func buildProgressBar(_ info: HalvingInfo) -> some View {
+        ProgressView(value: info.epochProgress)
             .tint(.purple)
-    }
-
-    private var daysLabel: String {
-        let seconds = entry.estimatedDate.timeIntervalSinceNow
-        guard seconds > 0 else { return "Imminent!" }
-        let days = Int(seconds / 86_400)
-        return days > 0 ? "~\(days) days" : "< 1 day"
+            .accessibilityLabel("Halving epoch progress")
     }
 }
 

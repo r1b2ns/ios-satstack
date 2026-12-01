@@ -72,10 +72,12 @@ struct GetBlockRequest: Requestable {
 
     typealias Response = BlockResponse
 
+    /// Esplora API base URL (injected by `MempoolSpaceAPI`).
+    let baseURL: URL
+
     /// Block hash to look up (64-character hex string).
     let blockHash: String
 
-    var baseURL: URL       { URL(string: BDKNetworkConfig.esploraURL)! }
     var path: String       { "/v1/block/\(blockHash)" }
     var method: HTTPMethod { .get }
 }

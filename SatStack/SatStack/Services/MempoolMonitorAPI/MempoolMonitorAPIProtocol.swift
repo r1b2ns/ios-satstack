@@ -7,7 +7,7 @@ import Foundation
 ///
 /// ```swift
 /// struct MockMempoolMonitorAPI: MempoolMonitorAPIProtocol {
-///     func watchTransaction(txId: String, deviceToken: String, activityToken: String?) async throws -> WatchTransactionResponse { … }
+///     func watchTransaction(txId: String, deviceToken: String?, activityToken: String?) async throws -> WatchTransactionResponse { … }
 /// }
 /// ```
 protocol MempoolMonitorAPIProtocol {
@@ -16,13 +16,14 @@ protocol MempoolMonitorAPIProtocol {
     ///
     /// - Parameters:
     ///   - txId:          Bitcoin transaction hash (64-character hex string).
-    ///   - deviceToken:   APNs device token (hex).
+    ///   - deviceToken:   APNs device token (hex) for the alert push. Omitted from the
+    ///                    payload when `nil`: the server then only updates the Live Activity.
     ///   - activityToken: Live Activity push token (hex). Omitted from the payload when `nil`.
     /// - Returns: The current transaction state from the server.
     @discardableResult
     func watchTransaction(
         txId: String,
-        deviceToken: String,
+        deviceToken: String?,
         activityToken: String?
     ) async throws -> WatchTransactionResponse
 

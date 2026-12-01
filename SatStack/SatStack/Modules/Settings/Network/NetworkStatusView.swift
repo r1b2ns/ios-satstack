@@ -1,14 +1,45 @@
 import SwiftUI
 
+// MARK: - Factory
+
+struct NetworkStatusViewFactory {
+    /// Screen entry point, pushed by the Settings module.
+    /// Returns a view that internally manages the lifecycle of its viewModel.
+    static func build() -> some View {
+        NetworkStatusEntry()
+    }
+}
+
+// MARK: - Entry point (@StateObject owner)
+
+/// Private view that holds the lifecycle of `viewModel`, ensuring it survives
+/// re-renders from the parent.
+private struct NetworkStatusEntry: View {
+    @StateObject private var viewModel = NetworkStatusViewModel()
+
+    var body: some View {
+        NetworkStatusView(viewModel: viewModel)
+    }
+}
+
+// MARK: - View
+
 /// Shows every network endpoint the app connects to with a live connection status indicator.
 ///
 /// Each row displays the endpoint name, its URL, and a coloured circle:
 /// - **Gray (pulsing)** — connectivity check in progress
 /// - **Green** — connected successfully
 /// - **Red** — unreachable
-struct NetworkStatusView: View {
+///
+/// The circle becomes a symbol when "Differentiate Without Color" is on, and VoiceOver
+/// reads the status in words.
+struct NetworkStatusView<ViewModel: NetworkStatusViewModelProtocol>: View {
 
-    @StateObject private var viewModel = NetworkStatusViewModel()
+    @ObservedObject var viewModel: ViewModel
+
+    init(viewModel: ViewModel) {
+        self.viewModel = viewModel
+    }
 
     var body: some View {
         List {
@@ -28,7 +59,7 @@ struct NetworkStatusView: View {
                 buildEndpointRow(endpoint)
             }
         } header: {
-            Text(BDKNetworkConfig.networkName.capitalized)
+            Text(NetworkConfig.networkName.capitalized)
         } footer: {
             buildLegend()
         }
@@ -36,19 +67,17 @@ struct NetworkStatusView: View {
 
     private func buildLegend() -> some View {
         HStack(spacing: 20) {
-            buildLegendItem(color: .green, label: "Connected")
-            buildLegendItem(color: .red,   label: "Unreachable")
-            buildLegendItem(color: .gray,  label: "Checking")
+            buildLegendItem(.connected)
+            buildLegendItem(.disconnected)
+            buildLegendItem(.checking)
         }
         .padding(.top, 4)
     }
 
-    private func buildLegendItem(color: Color, label: String) -> some View {
+    private func buildLegendItem(_ status: ConnectionStatus) -> some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-            Text(label)
+            StatusDot(color: circleColor(for: status), symbol: status.symbolName, diameter: 8)
+            Text(status.label)
                 .font(.caption2)
         }
     }
@@ -62,14 +91,14 @@ struct NetworkStatusView: View {
             buildStatusCircle(endpoint.status)
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(Text(endpoint.status.label))
     }
 
     // MARK: - Status circle
 
     private func buildStatusCircle(_ status: ConnectionStatus) -> some View {
-        Circle()
-            .fill(circleColor(for: status))
-            .frame(width: 10, height: 10)
+        StatusDot(color: circleColor(for: status), symbol: status.symbolName, diameter: 10)
             .opacity(status == .checking ? 0.5 : 1)
             .animation(
                 status == .checking

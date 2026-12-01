@@ -119,6 +119,17 @@ final class SwiftDataStorableTests: XCTestCase {
         let remaining = try await sut.fetchAll(AnotherCodableStub.self)
         XCTAssertEqual(remaining.count, 1)
     }
+
+    // MARK: - Shared instance
+
+    /// `shared` is created once, from any context, and keeps one container: the one
+    /// `SatStackApp` hands to SwiftUI. Read-only, so the app's store is left untouched.
+    func test_shared_isOneInstanceWithOneContainer() async {
+        let fromBackground = await Task.detached { SwiftDataStorable.shared }.value
+
+        XCTAssertTrue(fromBackground === SwiftDataStorable.shared)
+        XCTAssertTrue(fromBackground.modelContainer === SwiftDataStorable.shared.modelContainer)
+    }
 }
 
 // MARK: - Test Helpers

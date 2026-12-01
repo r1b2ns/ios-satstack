@@ -5,8 +5,9 @@ import SwiftUI
 
 struct FiatPriceWidgetEntry: TimelineEntry {
     let date: Date
-    let formattedPrice: String
+    /// The user's preferred currency when the timeline was built.
     let currencyCode: String
+    let state: WidgetDataState<PricesResponse>
 }
 
 // MARK: - Timeline provider
@@ -15,100 +16,64 @@ struct FiatPriceWidgetEntry: TimelineEntry {
 /// preferred fiat currency.
 struct FiatPriceProvider: TimelineProvider {
 
+    /// How often a successful timeline is refreshed.
+    private static let refreshInterval: TimeInterval = 15 * 60
+
     func placeholder(in context: Context) -> FiatPriceWidgetEntry {
-        FiatPriceWidgetEntry(date: .now, formattedPrice: "$98,000", currencyCode: "USD")
+        FiatPriceWidgetEntry(date: .now, currencyCode: "USD", state: .current(.sample))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (FiatPriceWidgetEntry) -> Void) {
-        if let cached = cachedEntry() {
-            completion(cached)
-        } else {
+        // The widget gallery shows sample data; a snapshot on the home screen shows real data.
+        guard !context.isPreview else {
             completion(placeholder(in: context))
+            return
+        }
+        Task {
+            completion(await makeEntry())
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<FiatPriceWidgetEntry>) -> Void) {
         Task {
-            do {
-                let entry = try await fetchFromAPI()
-                let timeline = Timeline(
-                    entries: [entry],
-                    policy: .after(Date().addingTimeInterval(900)) // refresh in 15 min
-                )
-                completion(timeline)
-            } catch {
-                let fallback = cachedEntry()
-                    ?? FiatPriceWidgetEntry(date: .now, formattedPrice: "—", currencyCode: "USD")
-                let timeline = Timeline(
-                    entries: [fallback],
-                    policy: .after(Date().addingTimeInterval(300)) // retry in 5 min
-                )
-                completion(timeline)
-            }
+            let entry = await makeEntry()
+            let nextRefresh = WidgetEntryResolver.nextRefreshDate(for: entry.state, refreshInterval: Self.refreshInterval)
+            completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
         }
     }
 
-    // MARK: - Network fetch
+    // MARK: - Entry
 
-    private func fetchFromAPI() async throws -> FiatPriceWidgetEntry {
-        let url = URL(string: "https://mempool.space/api/v1/prices")!
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetPricesResponse.self, from: data)
-
-        // Read the user's preferred currency from App Group UserDefaults
-        let currencyCode = AppGroupStore.defaults.string(forKey: "preferredFiatCurrency") ?? "USD"
-
-        let shared = SharedPrices(
-            usd: response.usd,
-            eur: response.eur,
-            gbp: response.gbp,
-            cad: response.cad,
-            chf: response.chf,
-            aud: response.aud,
-            jpy: response.jpy,
-            preferredCurrencyCode: currencyCode
+    /// The fetched prices, or the last stored ones with their fetch time, or
+    /// `.unavailable`, shown in the currency the user prefers now (stored prices
+    /// cover every supported currency).
+    private func makeEntry() async -> FiatPriceWidgetEntry {
+        let state = await WidgetEntryResolver.resolve(
+            fetch: WidgetDataFetcher.prices,
+            lastKnown: { AppGroupStore.loadPrices() }
         )
-        AppGroupStore.savePrices(shared)
-
         return FiatPriceWidgetEntry(
             date: .now,
-            formattedPrice: shared.formattedPreferredPrice,
-            currencyCode: currencyCode
-        )
-    }
-
-    // MARK: - Cache
-
-    private func cachedEntry() -> FiatPriceWidgetEntry? {
-        guard let cached = AppGroupStore.loadPrices() else { return nil }
-        return FiatPriceWidgetEntry(
-            date: .now,
-            formattedPrice: cached.formattedPreferredPrice,
-            currencyCode: cached.preferredCurrencyCode
+            currencyCode: AppGroupStore.preferredFiatCurrencyCode,
+            state: state
         )
     }
 }
 
-// MARK: - Lightweight response model (widget-only)
+// MARK: - Sample data
 
-private struct WidgetPricesResponse: Decodable {
-    let usd: Double
-    let eur: Double
-    let gbp: Double
-    let cad: Double
-    let chf: Double
-    let aud: Double
-    let jpy: Double
-
-    enum CodingKeys: String, CodingKey {
-        case usd = "USD"
-        case eur = "EUR"
-        case gbp = "GBP"
-        case cad = "CAD"
-        case chf = "CHF"
-        case aud = "AUD"
-        case jpy = "JPY"
-    }
+private extension PricesResponse {
+    /// Only for the placeholder and the widget gallery.
+    static let sample = PricesResponse(
+        time: 0,
+        usd: 98_000,
+        eur: 90_000,
+        gbp: 77_000,
+        cad: 134_000,
+        chf: 86_000,
+        aud: 150_000,
+        jpy: 14_700_000
+    )
 }
 
 // MARK: - Widget view
@@ -120,7 +85,7 @@ struct FiatPriceWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             buildHeader()
-            buildPrice()
+            buildContent()
         }
         .padding(4)
     }
@@ -130,14 +95,28 @@ struct FiatPriceWidgetView: View {
             Image(systemName: "bitcoinsign.circle.fill")
                 .font(.headline)
                 .foregroundStyle(Color.orange)
+                .accessibilityHidden(true)
             Text("Bitcoin")
                 .font(.headline)
                 .fontWeight(.semibold)
         }
     }
 
-    private func buildPrice() -> some View {
-        Text(entry.formattedPrice)
+    /// The price, or "Unavailable" when there is none or it is not a valid price.
+    @ViewBuilder
+    private func buildContent() -> some View {
+        if let price = entry.state.value?.price(for: entry.currencyCode) {
+            buildPrice(MarketDataFormatter.fiatPrice(price, currencyCode: entry.currencyCode))
+            if let fetchedAt = entry.state.lastUpdated {
+                WidgetLastUpdatedLabel(fetchedAt: fetchedAt)
+            }
+        } else {
+            WidgetUnavailableLabel()
+        }
+    }
+
+    private func buildPrice(_ formattedPrice: String) -> some View {
+        Text(formattedPrice)
             .font(.title2)
             .fontWeight(.bold)
             .foregroundStyle(.primary)

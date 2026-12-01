@@ -6,7 +6,7 @@ private extension WalletTransaction {
 
     /// Full mempool.space URL for this transaction, network-aware.
     var mempoolURL: URL? {
-        BDKNetworkConfig.transactionURL(txid: address)
+        NetworkConfig.transactionURL(txid: address)
     }
 }
 
@@ -104,16 +104,19 @@ struct WalletsTransactionsView: View {
                 Image(systemName: "chevron.right")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .opacity(tx.isConfirmed ? 1 : 0.5)
         }
         .buttonStyle(.plain)
+        // An unconfirmed transaction is only dimmed on screen; say it in words too.
+        .accessibilityValue(tx.isConfirmed ? Text("Confirmed") : Text("Pending"))
     }
 
     private func buildTransactionValue(_ tx: WalletTransaction) -> some View {
-        let sats = UInt64(abs(tx.valueBTC) * 100_000_000)
+        let sats = BitcoinAmount.sats(fromBitcoin: abs(tx.valueBTC))
         return HStack(spacing: 2) {
             Text(tx.isReceived ? "+" : "−")
             BalanceDisplayFormatView(sats: sats)
@@ -128,6 +131,7 @@ struct WalletsTransactionsView: View {
             .font(.title3)
             .foregroundStyle(isReceived ? Color.green : Color.red)
             .frame(width: 32)
+            .accessibilityLabel(isReceived ? Text("Received") : Text("Sent"))
     }
 
     // MARK: - States
@@ -166,6 +170,7 @@ struct WalletsTransactionsView: View {
             Image(systemName: "tray")
                 .font(.title)
                 .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
             Text("No transactions yet")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

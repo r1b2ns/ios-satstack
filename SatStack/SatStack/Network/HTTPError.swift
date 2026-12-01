@@ -53,23 +53,23 @@ enum HTTPError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badRequest:              return "Bad request (400)."
-        case .unauthorized:            return "Unauthorized (401)."
-        case .forbidden:               return "Forbidden (403)."
-        case .notFound:                return "Resource not found (404)."
-        case .methodNotAllowed:        return "Method not allowed (405)."
-        case .conflict:                return "Request conflict (409)."
-        case .unprocessableEntity:     return "Unprocessable entity (422)."
-        case .tooManyRequests:         return "Too many requests (429). Try again later."
-        case .internalServerError:     return "Internal server error (500)."
-        case .badGateway:              return "Bad gateway (502)."
-        case .serviceUnavailable:      return "Service unavailable (503)."
-        case .gatewayTimeout:          return "Gateway timeout (504)."
-        case .invalidURL:              return "Invalid URL."
-        case .invalidResponse:         return "Invalid server response."
-        case .decodingError(let e):    return "Failed to decode response: \(e.localizedDescription)"
-        case .networkError(let e):     return "Network error: \(e.localizedDescription)"
-        case .unknown(let code):       return "Unknown error (HTTP \(code))."
+        case .badRequest:              return String(localized: "Bad request (400).")
+        case .unauthorized:            return String(localized: "Unauthorized (401).")
+        case .forbidden:               return String(localized: "Forbidden (403).")
+        case .notFound:                return String(localized: "Resource not found (404).")
+        case .methodNotAllowed:        return String(localized: "Method not allowed (405).")
+        case .conflict:                return String(localized: "Request conflict (409).")
+        case .unprocessableEntity:     return String(localized: "Unprocessable entity (422).")
+        case .tooManyRequests:         return String(localized: "Too many requests (429). Try again later.")
+        case .internalServerError:     return String(localized: "Internal server error (500).")
+        case .badGateway:              return String(localized: "Bad gateway (502).")
+        case .serviceUnavailable:      return String(localized: "Service unavailable (503).")
+        case .gatewayTimeout:          return String(localized: "Gateway timeout (504).")
+        case .invalidURL:              return String(localized: "Invalid URL.")
+        case .invalidResponse:         return String(localized: "Invalid server response.")
+        case .decodingError(let e):    return String(localized: "Failed to decode response: \(e.localizedDescription)")
+        case .networkError(let e):     return String(localized: "Network error: \(e.localizedDescription)")
+        case .unknown(let code):       return String(localized: "Unknown error (HTTP \(code)).")
         }
     }
 }

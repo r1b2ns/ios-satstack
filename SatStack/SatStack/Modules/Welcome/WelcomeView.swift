@@ -7,12 +7,14 @@ import SwiftUI
 /// icons, and a full-width "Continue" button at the bottom.
 struct WelcomeView: View {
 
-    @Environment(\.openURL) private var openURL
-
     /// Called when the user taps "Continue".
     let onContinue: () -> Void
 
+    #if WALLET_ENABLED
+    @Environment(\.openURL) private var openURL
+
     private let bdkURL = URL(string: "https://github.com/bitcoindevkit")!
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +29,9 @@ struct WelcomeView: View {
 
             Spacer()
 
+            #if WALLET_ENABLED
             buildDisclaimer()
+            #endif
             Spacer().frame(height: 12)
             buildContinueButton()
         }
@@ -62,12 +66,14 @@ struct WelcomeView: View {
                 description: "Live Bitcoin price, network fees, block height and market sentiment at a glance."
             )
 
+            #if WALLET_ENABLED
             buildFeatureRow(
                 icon: "key.fill",
                 iconColor: .accentColor,
                 title: "Self-Custody Wallets",
                 description: "Create or import wallets. Your keys, your coins — always under your control."
             )
+            #endif
 
             buildFeatureRow(
                 icon: "bell.badge.fill",
@@ -88,14 +94,15 @@ struct WelcomeView: View {
     private func buildFeatureRow(
         icon: String,
         iconColor: Color,
-        title: String,
-        description: String
+        title: LocalizedStringKey,
+        description: LocalizedStringKey
     ) -> some View {
         HStack(alignment: .top, spacing: 16) {
             Image(systemName: icon)
                 .font(.title)
                 .foregroundStyle(iconColor)
                 .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -110,10 +117,13 @@ struct WelcomeView: View {
 
             Spacer(minLength: 0)
         }
+        .accessibilityElement(children: .combine)
     }
 
+    #if WALLET_ENABLED
     // MARK: - Disclaimer
 
+    /// Credits Bitcoin Dev Kit, which powers the wallet feature.
     private func buildDisclaimer() -> some View {
         VStack(spacing: 4) {
             Text("Independent project powered by")
@@ -130,6 +140,7 @@ struct WelcomeView: View {
         }
         .padding(.bottom, 16)
     }
+    #endif
 
     // MARK: - Continue button
 
@@ -143,5 +154,18 @@ struct WelcomeView: View {
                 .background(Color.accentColor)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         }
+    }
+}
+
+// MARK: - UserDefaults + welcome
+
+extension UserDefaults {
+    /// Key of the flag recording that the welcome screen was already shown.
+    static let hasSeenWelcomeKey = "hasSeenWelcome"
+
+    /// Whether the welcome screen was already shown (and dismissed) once.
+    var hasSeenWelcome: Bool {
+        get { bool(forKey: Self.hasSeenWelcomeKey) }
+        set { set(newValue, forKey: Self.hasSeenWelcomeKey) }
     }
 }

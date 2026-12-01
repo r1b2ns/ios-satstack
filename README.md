@@ -30,13 +30,15 @@ Updates are delivered via **APNs (Apple Push Notification service)**, with no ne
 | 5 | **Settings** — push notifications, network (mainnet/signet), balance format and preferences |
 | 6 | **Live Activity** — real-time transaction tracking on the Lock Screen and Dynamic Island |
 
+> Wallets (screens 2–4, the wallet balance card and the Send flow) exist only in **Debug builds**, which run on **signet**. Release builds (mainnet) leave the wallet code out.
+
 ---
 
 ## Requirements
 
-- Xcode 16+
+- Xcode 26+ (Swift 6.2)
 - iPhone running iOS 17+ (Live Activities do not work on the Simulator)
-- [XcodeGen](https://github.com/yonatankra/XcodeGen) installed (`brew install xcodegen`)
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) installed (`brew install xcodegen`)
 - **Apple Developer account** with push notifications capability
 - **APNs Key** (`.p8`) generated in the Apple Developer Portal — required by the server to send pushes
 
@@ -49,46 +51,52 @@ Updates are delivered via **APNs (Apple Push Notification service)**, with no ne
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/rubensmachion/ios-mempool-monitor.git
-cd ios-mempool-monitor
+git clone https://github.com/r1b2ns/ios-satstack.git
+cd ios-satstack
 ```
 
 ### 2. Set up local configuration
 
 ```bash
-cp MempoolMonitor/Configs/Local.xcconfig.template MempoolMonitor/Configs/Local.xcconfig
+cp SatStack/Configs/Debug.xcconfig.template SatStack/Configs/Debug.xcconfig
+cp SatStack/Configs/Release.xcconfig.template SatStack/Configs/Release.xcconfig
 ```
 
-Edit `Configs/Local.xcconfig` with your own values:
+Both files are git-ignored. Edit them with your own values. `Debug.xcconfig` targets **signet** and `Release.xcconfig` targets **mainnet**:
 
 ```
 PRODUCT_BUNDLE_IDENTIFIER        = com.yourcompany.satstack
 PRODUCT_BUNDLE_IDENTIFIER_WIDGET = com.yourcompany.satstack.widget
 PRODUCT_BUNDLE_IDENTIFIER_TESTS  = com.yourcompany.satstack.tests
+DEVELOPMENT_TEAM                 = YOUR_TEAM_ID
 
-# api-mempool-monitor server host (without http://)
-MEMPOOL_MONITOR_HOST = 192.168.x.x:3000
+// api-mempool-monitor server. The scheme is a separate key because
+// "//" starts a comment in xcconfig files.
+MEMPOOL_MONITOR_SCHEME = http
+MEMPOOL_MONITOR_HOST   = localhost:3000
 ```
+
+Plain HTTP is only allowed for local hosts. Internet hosts need HTTPS.
 
 ### 3. Generate the Xcode project
 
 ```bash
-xcodegen generate --spec MempoolMonitor/project.yml
+xcodegen generate --spec SatStack/project.yml
 ```
 
 ### 4. Open in Xcode and run on device
 
 ```bash
-open MempoolMonitor/SatStack.xcodeproj
+open SatStack/SatStack.xcodeproj
 ```
 
-Select the **SatStack** scheme, connect an iPhone, and run with `⌘R`.
+Select the **SatStack Development** scheme (Debug, signet), connect an iPhone, and run with `⌘R`. The **SatStack Production** scheme builds the Release configuration (mainnet).
 
 ---
 
 ## Server
 
-For monitoring to work, the **[api-mempool-monitor](https://github.com/rubensmachion/api-mempool-monitor)** server must be running and configured with:
+For monitoring to work, the **[api-mempool-monitor](https://github.com/r1b2ns/api-mempool-monitor)** server must be running and configured with:
 
 - The **APNs Key** (`.p8`) generated in the Apple Developer Portal
 - Your Apple account's **Team ID** and **Key ID**
@@ -102,9 +110,9 @@ See the server's README for setup instructions.
 
 ```bash
 xcodebuild test \
-  -project MempoolMonitor/SatStack.xcodeproj \
-  -scheme SatStackTests \
+  -project SatStack/SatStack.xcodeproj \
+  -scheme "SatStack Development" \
   -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
-Or from Xcode: select the **SatStack** scheme and press `⌘U`.
+Or from Xcode: select the **SatStack Development** scheme and press `⌘U`.

@@ -8,10 +8,16 @@ enum SettingsRoute: Hashable {
     case about
     case network
     case openSourceSoftware
+    #if WALLET_ENABLED
+    /// Bitcoin donation screen, shown only in builds with wallets (Debug).
     case buyMeACoffee
+    #endif
     case fiatCurrency
     case balanceFormat
+    #if WALLET_ENABLED
+    /// Wallet sync backend selection.
     case syncMode
+    #endif
     case bitcoinWhitepaper
 }
 
@@ -43,9 +49,11 @@ final class SettingsCoordinator: MainCoordinatorProtocol {
         path.append(SettingsRoute.openSourceSoftware)
     }
 
+    #if WALLET_ENABLED
     func navigateToBuyMeACoffee() {
         path.append(SettingsRoute.buyMeACoffee)
     }
+    #endif
 
     func navigateToFiatCurrency() {
         path.append(SettingsRoute.fiatCurrency)
@@ -55,9 +63,11 @@ final class SettingsCoordinator: MainCoordinatorProtocol {
         path.append(SettingsRoute.balanceFormat)
     }
 
+    #if WALLET_ENABLED
     func navigateToSyncMode() {
         path.append(SettingsRoute.syncMode)
     }
+    #endif
 
     func navigateToBitcoinWhitepaper() {
         path.append(SettingsRoute.bitcoinWhitepaper)

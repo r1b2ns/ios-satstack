@@ -10,8 +10,6 @@ import SwiftUI
 /// - All other locales   → `bitcoin_en.pdf`
 struct BitcoinWhitepaperView: View {
 
-    @State private var isPresentingShareSheet = false
-
     var body: some View {
         PDFKitView(url: pdfURL)
             .ignoresSafeArea(edges: .bottom)
@@ -22,6 +20,7 @@ struct BitcoinWhitepaperView: View {
                     ShareLink(item: pdfURL) {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .accessibilityLabel("Share")
                 }
             }
     }

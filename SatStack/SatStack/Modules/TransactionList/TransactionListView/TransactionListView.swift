@@ -1,13 +1,14 @@
 import SwiftUI
-import UserNotifications
 
 // MARK: - Factory
 
 struct TransactionListViewFactory {
     /// Module entry point.
     /// Returns a view that internally manages the lifecycle of the coordinator and viewModel.
-    static func build() -> some View {
-        TransactionListEntry()
+    /// - Parameter mainCoordinator: Delivers requests from outside the module, such as a
+    ///   transaction to open after a notification tap.
+    static func build(mainCoordinator: MainCoordinator) -> some View {
+        TransactionListEntry(mainCoordinator: mainCoordinator)
     }
 }
 
@@ -16,12 +17,21 @@ struct TransactionListViewFactory {
 /// Private view that holds the lifecycle of `coordinator` and `viewModel`,
 /// ensuring both survive re-renders from the parent.
 private struct TransactionListEntry: View {
+    /// Owned by the app root; read for its requests, not observed for changes.
+    let mainCoordinator: MainCoordinator
     @StateObject private var coordinator = TransactionListCoordinator()
     @StateObject private var viewModel   = TransactionListViewModel()
 
     var body: some View {
         TransactionListView(viewModel: viewModel)
             .environmentObject(coordinator)
+            // A pending request is replayed on subscribe, so it is not lost when
+            // this tab is created after the request was made; a later request is
+            // delivered once it is stored.
+            .onReceive(mainCoordinator.pendingTransactionIds) { _ in
+                guard let txId = mainCoordinator.consumePendingTransaction() else { return }
+                coordinator.openTransaction(txId: txId)
+            }
     }
 }
 
@@ -31,10 +41,6 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
 
     @ObservedObject var viewModel: ViewModel
     @EnvironmentObject private var coordinator: TransactionListCoordinator
-    @Environment(\.openURL) private var openURL
-
-    @State private var showNotificationPermission = false
-    @State private var showNotificationDeniedAlert = false
 
     init(viewModel: ViewModel) {
         self.viewModel = viewModel
@@ -46,14 +52,14 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                 .navigationTitle("Watching")
                 .toolbar { buildToolbar() }
                 .sheet(isPresented: $coordinator.showRegisterTransaction) {
-                    RegisterTransactionView(viewModel: RegisterTransactionViewModel())
+                    RegisterTransactionViewFactory.build()
                         .presentationDetents([.medium])
                         .presentationDragIndicator(.automatic)
                 }
-                .sheet(isPresented: $showNotificationPermission) {
+                .sheet(isPresented: $viewModel.uiState.isPresentingNotificationPermission) {
                     buildNotificationPermissionSheet()
                 }
-                .alert("Push Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
+                .alert("Push Notifications Disabled", isPresented: $viewModel.uiState.isPresentingNotificationsDisabledAlert) {
                     Button("Settings") {
                         if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                             UIApplication.shared.open(url)
@@ -71,7 +77,6 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                         Task { await viewModel.loadTransactions() }
                     }
                 }
-                .navigationDestinations()
         }
     }
 
@@ -81,22 +86,13 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
         PermissionRequestView(
             permissionType: .pushNotifications,
             onAllow: {
-                Task {
-                    let granted = try? await UNUserNotificationCenter.current()
-                        .requestAuthorization(options: [.alert, .badge, .sound])
-                    if granted == true {
-                        await MainActor.run {
-                            UIApplication.shared.registerForRemoteNotifications()
-                        }
-                    }
-                    await MainActor.run {
-                        showNotificationPermission = false
-                        coordinator.presentRegisterTransaction()
-                    }
+                Task { @MainActor in
+                    await viewModel.allowNotifications()
+                    coordinator.presentRegisterTransaction()
                 }
             },
             onSkip: {
-                showNotificationPermission = false
+                viewModel.skipNotificationPermission()
                 coordinator.presentRegisterTransaction()
             }
         )
@@ -133,6 +129,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
             buildSection(title: "Not Found", transactions: viewModel.uiState.notFoundTransactions)
             buildSection(title: "Pending", transactions: viewModel.uiState.pendingTransactions)
             buildSection(title: "Confirmed", transactions: viewModel.uiState.confirmedTransactions)
+            buildSection(title: "Other", transactions: viewModel.uiState.otherTransactions)
         }
         .refreshable {
             await viewModel.loadTransactions()
@@ -140,17 +137,21 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
     }
 
     @ViewBuilder
-    private func buildSection(title: String, transactions: [WatchTransactionResponse]) -> some View {
+    private func buildSection(title: LocalizedStringKey, transactions: [WatchTransactionResponse]) -> some View {
         if !transactions.isEmpty {
             Section(title) {
                 ForEach(transactions, id: \.txId) { transaction in
                     Button {
-                        guard let url = BDKNetworkConfig.transactionURL(txid: transaction.txId) else { return }
-                        openURL(url)
+                        coordinator.showTransaction(txId: transaction.txId)
                     } label: {
                         buildTransactionRow(transaction)
                     }
                     .foregroundStyle(.foreground)
+                    // VoiceOver reads the shortened ID; the full one stays in "More Content".
+                    .accessibilityCustomContent(
+                        Text(TransactionIdFormatter.fullIdLabel),
+                        Text(verbatim: transaction.txId)
+                    )
                 }
                 .onDelete { indexSet in
                     for index in indexSet {
@@ -194,14 +195,18 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
             }
         }
     }
 
+    /// The full ID, truncated by the layout. VoiceOver reads a shortened ID instead of
+    /// all 64 characters.
     private func buildTxIdLabel(_ txId: String) -> some View {
         AppText(txId, style: .monospaced, color: .secondary)
             .lineLimit(1)
             .truncationMode(.middle)
+            .accessibilityLabel(Text(TransactionIdFormatter.accessibilityLabel(for: txId)))
     }
 
     private func buildStatusBadge(_ status: TransactionStatus) -> some View {
@@ -211,6 +216,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
             case .confirmed: return .green
             case .failed:    return .red
             case .notFound:  return .gray
+            case .unknown:   return .gray
             }
         }()
         return AppBadge(text: status.label, tint: color)
@@ -218,12 +224,13 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
 
     private func buildConfirmationsLabel(_ confirmations: Int) -> some View {
         AppText("\(confirmations) conf.", style: .caption, color: .secondary)
+            .accessibilityLabel(Text("\(confirmations) confirmations"))
     }
 
     @ViewBuilder
     private func buildValueLabel(_ valueBtc: Double?) -> some View {
         if let valueBtc {
-            BalanceDisplayFormatView(sats: UInt64(abs(valueBtc) * 100_000_000))
+            BalanceDisplayFormatView(sats: BitcoinAmount.sats(fromBitcoin: abs(valueBtc)))
                 .font(.body)
                 .fontWeight(.semibold)
         } else {
@@ -238,36 +245,18 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
     private func buildToolbar() -> some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Button {
-                Task {
-                    let settings = await UNUserNotificationCenter.current().notificationSettings()
-                    await MainActor.run {
-                        switch settings.authorizationStatus {
-                        case .notDetermined:
-                            showNotificationPermission = true
-                        case .denied:
-                            showNotificationDeniedAlert = true
-                        default:
-                            coordinator.presentRegisterTransaction()
-                        }
+                Task { @MainActor in
+                    // When permission is still to be asked for, or is off, the permission
+                    // sheet or the disabled alert is shown instead; each one then
+                    // continues to the register sheet.
+                    if await viewModel.checkNotificationPermission() {
+                        coordinator.presentRegisterTransaction()
                     }
                 }
             } label: {
                 Image(systemName: "plus")
             }
-        }
-    }
-}
-
-// MARK: - Navigation destinations
-
-private extension View {
-    @ViewBuilder
-    func navigationDestinations() -> some View {
-        self.navigationDestination(for: TransactionListRoute.self) { route in
-            switch route {
-            case .detail(let txId):
-                Text("Detail: \(txId)")
-            }
+            .accessibilityLabel("Watch Transaction")
         }
     }
 }

@@ -3,13 +3,15 @@ name: SatStack
 options:
   deploymentTarget:
     iOS: "17.0"
-  xcodeVersion: "16.3"
+  # Xcode 26 (Swift 6.2) is required: the code uses isolated conformances
+  # (`final class X: @MainActor P`), which earlier compilers reject.
+  xcodeVersion: "26.0"
   developmentRegion: en
-  # Garante que o xcodeproj gerado fique na mesma pasta deste arquivo
+  # Create a group for every intermediate folder, so the navigator mirrors the file system
   createIntermediateGroups: true
   groupSortPosition: none
 
-# ─── Configurações a nível de projeto (equivale aos XCBuildConfiguration do root) ───
+# ─── Project-level settings (the root project's XCBuildConfiguration) ───
 settings:
   base:
     ALWAYS_SEARCH_USER_PATHS: NO
@@ -78,7 +80,9 @@ settings:
 packages:
   netfox:
     url: https://github.com/rubensmachion/netfox
-    branch: develop
+    # Pinned to an exact commit (resolved from `develop`) so builds are
+    # reproducible. Only imported/started inside `#if DEBUG` (AppDelegate.swift).
+    revision: e6050f7ef49b57d50cb23ee18a0151783eb36f2c
   bdk-swift:
     url: https://github.com/bitcoindevkit/bdk-swift
     exactVersion: "2.3.0"
@@ -93,13 +97,13 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
 
-    # Fontes do app + tipos compartilhados com o widget extension
+    # App sources + types shared with the widget extension
     sources:
       - path: SatStack
       - path: Shared
 
-    # Info.plist gerenciado pelo XcodeGen — source of truth está aqui.
-    # "properties" faz o XcodeGen gerar/sobrescrever o arquivo em cada "xcodegen generate".
+    # Info.plist managed by XcodeGen — this file is the source of truth.
+    # "properties" makes XcodeGen generate/overwrite the file on every "xcodegen generate".
     info:
       path: SatStack/Info.plist
       properties:
@@ -117,20 +121,19 @@ targets:
         # ── Launch screen ──────────────────────────────────────────────
         UILaunchStoryboardName: LaunchScreen
 
-        # ── Cenas ─────────────────────────────────────────────────────────
+        # ── Scenes ────────────────────────────────────────────────────────
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations: {}
 
-        # ── App Transport Security — permite HTTP para localhost e servidor local ──
+        # ── App Transport Security ───────────────────────────────────────
+        # No per-host exceptions ship in any configuration. NSAllowsLocalNetworking
+        # only relaxes ATS for local resources (unqualified hosts such as
+        # `localhost`, `.local` names and LAN addresses), so a local backend
+        # configured via MEMPOOL_MONITOR_SCHEME/HOST keeps working over HTTP
+        # while every Internet host still requires HTTPS.
         NSAppTransportSecurity:
-          NSExceptionDomains:
-            localhost:
-              NSExceptionAllowsInsecureHTTPLoads: true
-              NSIncludesSubdomains: false
-            192.168.15.33:
-              NSExceptionAllowsInsecureHTTPLoads: true
-              NSIncludesSubdomains: false
+          NSAllowsLocalNetworking: true
 
         # ── Interface orientations ────────────────────────────────────────
         # iPhone: portrait only
@@ -144,7 +147,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
 
         # ── Camera ────────────────────────────────────────────────────────
-        NSCameraUsageDescription: "Used to scan Bitcoin QR codes when sending a transaction."
+        # NSCameraUsageDescription is only needed by the wallet QR scanner, so it
+        # is set per configuration below (INFOPLIST_KEY_NSCameraUsageDescription).
 
         # ── Export compliance ─────────────────────────────────────────────
         # App uses only standard HTTPS/TLS — no non-exempt encryption.
@@ -154,8 +158,9 @@ targets:
         NSSupportsLiveActivities: true
 
         # ── Background tasks ─────────────────────────────────────────────
-        BGTaskSchedulerPermittedIdentifiers:
-          - space.underground.satstack.wallet-sync
+        # Background wallet sync (UIBackgroundModes `processing` and its
+        # BGTaskSchedulerPermittedIdentifiers) is Debug-only: see the
+        # "Wallet Info.plist keys" pre-build script below.
 
         # ── URL scheme for deep linking (Live Activity tap → Wallets tab) ─
         CFBundleURLTypes:
@@ -163,12 +168,14 @@ targets:
             CFBundleURLSchemes:
               - satstack
 
-        # ── Configurações de servidor (lidas em runtime via Bundle.main) ───
+        # ── Server settings (read at runtime via Bundle.main) ────────────
         MempoolMonitorScheme: "$(MEMPOOL_MONITOR_SCHEME)"
         MempoolMonitorHost: "$(MEMPOOL_MONITOR_HOST)"
         MempoolMonitorHostApiKey: "$(MEMPOOL_MONITOR_HOST_API_KEY)"
 
         # ── BDK network configuration (read from Debug/Release xcconfig) ─────
+        # BDKNetwork and BDKMempoolBase are also set on the widget extension, which
+        # must use the same network (see SatStackWidget below).
         BDKNetwork: "$(BDK_NETWORK)"
         BDKMempoolBase: "$(BDK_MEMPOOL_BASE)"
         BDKElectrumHost: "$(BDK_ELECTRUM_HOST)"
@@ -176,17 +183,45 @@ targets:
         # ── Bitcoin donation address ──────────────────────────────────────────
         BitcoinAddress: "$(BITCOIN_ADDRESS)"
 
+        # ── App Store ID (read from Debug/Release xcconfig) ───────────────────
+        # Used by the "Rate the App" row in Settings; empty hides the row.
+        AppStoreID: "$(APP_STORE_ID)"
+
         # ── App Groups identifier (shared with widget extension) ─────────
         APP_GROUP_IDENTIFIER: "$(APP_GROUP_IDENTIFIER)"
 
-    # ─── xcconfig local (não versionado) ────────────────────────────────────
-    # Contém PRODUCT_BUNDLE_IDENTIFIER e outras chaves privadas.
-    # Crie o arquivo a partir do template: cp Configs/Local.xcconfig.template Configs/Local.xcconfig
+    # ─── Wallet Info.plist keys (Debug only) ───────────────────────────────
+    # Xcode has no INFOPLIST_KEY_ build setting for UIBackgroundModes or
+    # BGTaskSchedulerPermittedIdentifiers, and XcodeGen `info.properties` can't vary
+    # per configuration. This script copies the Info.plist generated above and adds the
+    # background wallet sync keys; only Debug uses the copy (INFOPLIST_FILE below), so
+    # Release — which has no wallet code — declares no background mode.
+    preBuildScripts:
+      - name: Wallet Info.plist keys
+        script: |
+          set -euo pipefail
+          cp "${SCRIPT_INPUT_FILE_0}" "${SCRIPT_OUTPUT_FILE_0}"
+          /usr/libexec/PlistBuddy \
+            -c "Add :UIBackgroundModes array" \
+            -c "Add :UIBackgroundModes:0 string processing" \
+            -c "Add :BGTaskSchedulerPermittedIdentifiers array" \
+            -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string space.underground.satstack.wallet-sync" \
+            "${SCRIPT_OUTPUT_FILE_0}"
+        inputFiles:
+          - $(SRCROOT)/SatStack/Info.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/WalletInfo.plist
+
+    # ─── Per-configuration xcconfig files (not version-controlled) ─────────
+    # Hold PRODUCT_BUNDLE_IDENTIFIER, signing, App Group and other private keys.
+    # Create them from the templates:
+    #   cp Configs/Debug.xcconfig.template Configs/Debug.xcconfig
+    #   cp Configs/Release.xcconfig.template Configs/Release.xcconfig
     configFiles:
       Debug: Configs/Debug.xcconfig
       Release: Configs/Release.xcconfig
 
-    # ─── Configurações a nível de target ────────────────────────────────────
+    # ─── Target-level settings ──────────────────────────────────────────────
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
@@ -196,27 +231,61 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"
-        # MARKETING_VERSION → definido em Configs/Debug|Release.xcconfig
-        # PRODUCT_BUNDLE_IDENTIFIER → definido em Configs/Debug|Release.xcconfig
+        # MARKETING_VERSION → set in Configs/Debug|Release.xcconfig
+        # PRODUCT_BUNDLE_IDENTIFIER → set in Configs/Debug|Release.xcconfig
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+        # Merges INFOPLIST_KEY_* build settings into the Info.plist generated above,
+        # so a key can exist in one configuration only.
+        GENERATE_INFOPLIST_FILE: YES
       configs:
         Debug:
           # Use the blue-gradient Development icon for Debug builds
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
           # APNs sandbox entitlements for Debug / Ad-hoc builds
           CODE_SIGN_ENTITLEMENTS: SatStack/SatStackDEV.entitlements
+          # ── Wallet feature (signet) ──────────────────────────────────────
+          # Compiled and shown only in Debug. Release excludes every wallet
+          # source (EXCLUDED_SOURCE_FILE_NAMES) and the `#if WALLET_ENABLED`
+          # integration points.
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WALLET_ENABLED"
+          # Camera: only the wallet QR scanner (send flow) uses it.
+          INFOPLIST_KEY_NSCameraUsageDescription: "Used to scan Bitcoin QR codes when sending a transaction."
+          # Face ID: confirms the device owner before sending, showing a seed phrase
+          # or deleting a wallet (DeviceOwnerAuthenticator). Wallet-only, like the camera.
+          INFOPLIST_KEY_NSFaceIDUsageDescription: "Used to confirm it is you before sending bitcoin, showing a seed phrase or deleting a wallet."
+          # Background wallet sync: the Info.plist with UIBackgroundModes `processing`
+          # and the BGTaskScheduler identifier, made by the "Wallet Info.plist keys" script.
+          INFOPLIST_FILE: $(DERIVED_FILE_DIR)/WalletInfo.plist
         Release:
           # APNs production entitlements for App Store / TestFlight builds
           CODE_SIGN_ENTITLEMENTS: SatStack/SatStackPRD.entitlements
+          # ── Wallet feature: not compiled into Release ────────────────────
+          # Every source that only exists for wallets (BDK, BitcoinUI, wallet sync,
+          # send flow, sync mode, donation screen). Keep in sync with WALLET_ENABLED.
+          # Patterns are fnmatch(3) on the full path and `*` (or `**`) does not cross
+          # `/`, so each folder depth needs its own entry: add one when nesting deeper.
+          EXCLUDED_SOURCE_FILE_NAMES:
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*"
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*/*"
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*/*/*"
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*/*/*/*"
+            - "$(SRCROOT)/SatStack/Modules/SendBitcoin/*"
+            - "$(SRCROOT)/SatStack/Modules/SendBitcoin/*/*"
+            - "$(SRCROOT)/SatStack/Services/WalletService/*"
+            - "$(SRCROOT)/SatStack/Managers/WalletSyncManager.swift"
+            - "$(SRCROOT)/SatStack/Managers/BackgroundSyncManager.swift"
+            - "$(SRCROOT)/SatStack/Modules/Settings/SyncModeView.swift"
+            - "$(SRCROOT)/SatStack/Modules/Settings/BuyMeACoffeeView.swift"
+            - "$(SRCROOT)/Shared/WalletSyncActivityAttributes.swift"
 
-    # ─── Widget extension embutido no app ────────────────────────────────────
+    # ─── Widget extension embedded in the app ────────────────────────────────
     dependencies:
       - target: SatStackWidget
         embed: true
-      # netfox: apenas importado/iniciado em DEBUG — ver AppDelegate.swift
+      # netfox: only imported/started in DEBUG — see AppDelegate.swift
       - package: netfox
         product: netfox
       - package: bdk-swift
@@ -229,12 +298,12 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
 
-    # Fontes do widget + tipos compartilhados com o app
+    # Widget sources + types shared with the app
     sources:
       - path: SatStackWidget
       - path: Shared
 
-    # Info.plist do widget — gerenciado pelo XcodeGen
+    # Widget Info.plist — managed by XcodeGen
     info:
       path: SatStackWidget/Info.plist
       properties:
@@ -247,19 +316,27 @@ targets:
         CFBundlePackageType:          "XPC!"
         CFBundleShortVersionString:   "$(MARKETING_VERSION)"
         CFBundleVersion:              "$(CURRENT_PROJECT_VERSION)"
-        # Ponto de extensão obrigatório para WidgetKit / Live Activities
+        # Extension point required by WidgetKit / Live Activities
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
         # ── App Groups identifier (shared with main app) ──────────────────
         APP_GROUP_IDENTIFIER: "$(APP_GROUP_IDENTIFIER)"
 
-    # Same xcconfig chain as the app — Debug/Release include Local.xcconfig
+        # ── Bitcoin network (same keys and values as the app) ─────────────
+        # Read by NetworkConfig (Shared/NetworkConfig.swift), so the widgets fetch
+        # from the network the app of the same configuration uses: signet in Debug,
+        # mainnet in Release. Both targets share the App Group, so a mismatch would
+        # mix data from two networks.
+        BDKNetwork: "$(BDK_NETWORK)"
+        BDKMempoolBase: "$(BDK_MEMPOOL_BASE)"
+
+    # Same xcconfig files as the app: Configs/Debug.xcconfig and Configs/Release.xcconfig
     configFiles:
       Debug: Configs/Debug.xcconfig
       Release: Configs/Release.xcconfig
 
-    # ─── Configurações a nível de target ────────────────────────────────────
+    # ─── Target-level settings ──────────────────────────────────────────────
     settings:
       base:
         # CODE_SIGN_STYLE and DEVELOPMENT_TEAM are set per-configuration in xcconfig files.
@@ -267,22 +344,30 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../../Frameworks"
-        # MARKETING_VERSION → definido em Configs/Debug|Release.xcconfig
-        # Bundle ID vem da chave PRODUCT_BUNDLE_IDENTIFIER_WIDGET do Debug|Release.xcconfig
+        # MARKETING_VERSION → set in Configs/Debug|Release.xcconfig
+        # Bundle ID comes from PRODUCT_BUNDLE_IDENTIFIER_WIDGET in Debug|Release.xcconfig
         PRODUCT_BUNDLE_IDENTIFIER: "$(PRODUCT_BUNDLE_IDENTIFIER_WIDGET)"
         PRODUCT_NAME: "$(TARGET_NAME)"
         # Profile defined per-configuration in Debug|Release.xcconfig via PROVISIONING_PROFILE_SPECIFIER_WIDGET
         PROVISIONING_PROFILE_SPECIFIER: "$(PROVISIONING_PROFILE_SPECIFIER_WIDGET)"
-        # Não instala a extension como artefato independente
+        # Do not install the extension as a standalone product
         SKIP_INSTALL: YES
+        # Extracts the widget's strings into SatStackWidget/Localizable.xcstrings.
+        SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           CODE_SIGN_ENTITLEMENTS: SatStackWidget/SatStackWidget.entitlements
+          # Wallet sync Live Activity — Debug only (see the app target).
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WALLET_ENABLED"
         Release:
           CODE_SIGN_ENTITLEMENTS: SatStackWidget/SatStackWidget.entitlements
+          # Wallet sync Live Activity is not compiled into Release.
+          EXCLUDED_SOURCE_FILE_NAMES:
+            - "$(SRCROOT)/SatStackWidget/WalletSyncLiveActivity.swift"
+            - "$(SRCROOT)/Shared/WalletSyncActivityAttributes.swift"
 
 # ─────────────────────────────────────────────────────────────────────────────
   SatStackTests:
@@ -293,7 +378,7 @@ targets:
     sources:
       - path: SatStackTests
 
-    # Info.plist gerado pelo XcodeGen (não versionar — está no .gitignore)
+    # Info.plist generated by XcodeGen (not version-controlled — it is in .gitignore)
     info:
       path: SatStackTests/Info.plist
       properties:
@@ -306,21 +391,21 @@ targets:
         CFBundleShortVersionString:   "$(MARKETING_VERSION)"
         CFBundleVersion:              "$(CURRENT_PROJECT_VERSION)"
 
-    # Same xcconfig chain as the app — Debug/Release include Local.xcconfig
+    # Same xcconfig files as the app: Configs/Debug.xcconfig and Configs/Release.xcconfig
     configFiles:
       Debug: Configs/Debug.xcconfig
       Release: Configs/Release.xcconfig
 
     settings:
       base:
-        # Carrega o test bundle dentro do processo do app host, permitindo
-        # @testable import SatStack e acesso a tipos internos.
+        # Loads the test bundle into the host app process, which enables
+        # @testable import SatStack and access to internal types.
         BUNDLE_LOADER:        "$(TEST_HOST)"
         TEST_HOST:            "$(BUILT_PRODUCTS_DIR)/SatStack.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SatStack"
         # CODE_SIGN_STYLE and DEVELOPMENT_TEAM are set per-configuration in xcconfig files.
         CURRENT_PROJECT_VERSION: "1"
-        # MARKETING_VERSION → definido em Configs/Debug|Release.xcconfig
-        # Bundle ID vem da chave PRODUCT_BUNDLE_IDENTIFIER_TESTS do Debug|Release.xcconfig
+        # MARKETING_VERSION → set in Configs/Debug|Release.xcconfig
+        # Bundle ID comes from PRODUCT_BUNDLE_IDENTIFIER_TESTS in Debug|Release.xcconfig
         PRODUCT_BUNDLE_IDENTIFIER: "$(PRODUCT_BUNDLE_IDENTIFIER_TESTS)"
         PRODUCT_NAME:         "$(TARGET_NAME)"
         SWIFT_VERSION:        "5.0"
@@ -330,15 +415,15 @@ targets:
       - target: SatStack
 
 # ─── Schemes ──────────────────────────────────────────────────────────────────
-# Widget extensions não podem ser lançadas diretamente — precisam do app host.
-# O scheme do widget é configurado para lançar o SatStack como executable,
-# o que instala o app (que já embute o widget) e permite debug/preview da extension.
+# Widget extensions cannot be launched on their own — they need the host app.
+# The widget scheme launches SatStack as its executable, which installs the app
+# (the widget is embedded in it) and allows debugging/previewing the extension.
 schemes:
   SatStack Development:
     build:
       targets:
         SatStack:      all
-        SatStackWidget: all          # widget é embutido no app
+        SatStackWidget: all          # the widget is embedded in the app
         SatStackTests: [build, test]
     run:
       config: Debug
@@ -374,11 +459,11 @@ schemes:
   SatStackWidget:
     build:
       targets:
-        SatStack: all           # garante que o app host seja buildado junto
+        SatStack: all           # builds the host app too
         SatStackWidget: all
     run:
       config: Debug
-      executable: SatStack      # lança o app host, não a extension isolada
+      executable: SatStack      # launches the host app, not the extension alone
     profile:
       config: Release
       executable: SatStack
@@ -386,7 +471,7 @@ schemes:
   SatStackTests:
     build:
       targets:
-        SatStack:      [build, test]   # app host obrigatório para bundle loader
+        SatStack:      [build, test]   # host app required by the bundle loader
         SatStackTests: [build, test]
     test:
       config: Debug

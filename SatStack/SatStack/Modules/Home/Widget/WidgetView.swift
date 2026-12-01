@@ -1,108 +1,62 @@
 import SwiftUI
 
-/// Renders a single widget card based on its display type and size.
+/// Renders a single widget card around the content its caller builds.
 ///
-/// - For `.icon`: draws a card with an SF Symbol, title, and subtitle.
-///   Layout adapts — compact uses a vertical stack, expanded uses a horizontal layout.
-/// - For `.custom`: wraps the provided SwiftUI view inside the same card container.
+/// The content decides its own layout (e.g. `IconWidgetContent` for the standard
+/// icon card, or a custom widget such as `FeesWidget`); this view only wraps it in
+/// the shared card container.
 ///
-/// An optional `cornerIcon` + `onCornerAction` pair renders a tappable icon in the
-/// top-right corner of the card (e.g. an info button or a navigation chevron).
-struct WidgetView: View {
+/// An optional `cornerIcon` + `onCornerAction` pair renders an icon in the top-right
+/// corner of the card (e.g. an info button or a navigation chevron). With an action,
+/// the whole card is a button: VoiceOver reads the card's content as its label and
+/// `actionHint` as what activating it does.
+struct WidgetView<Content: View>: View {
 
-    let type: WidgetType
-    let size: WidgetSize
     let cornerIcon: String?
     let cornerIconColor: Color
     let onCornerAction: (() -> Void)?
+    let actionHint: LocalizedStringResource?
+    private let content: Content
 
     init(
-        type: WidgetType,
-        size: WidgetSize,
         cornerIcon: String? = nil,
         cornerIconColor: Color = .secondary,
-        onCornerAction: (() -> Void)? = nil
+        onCornerAction: (() -> Void)? = nil,
+        actionHint: LocalizedStringResource? = nil,
+        @ViewBuilder content: () -> Content
     ) {
-        self.type = type
-        self.size = size
         self.cornerIcon = cornerIcon
         self.cornerIconColor = cornerIconColor
         self.onCornerAction = onCornerAction
+        self.actionHint = actionHint
+        self.content = content()
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            buildCard()
-            buildCornerIcon()
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onCornerAction?()
+        if let onCornerAction {
+            Button(action: onCornerAction) {
+                buildCardStack()
+            }
+            .buttonStyle(CardButtonStyle())
+            .accessibilityHint(actionHint.map { Text($0) } ?? Text(verbatim: ""))
+        } else {
+            buildCardStack()
         }
     }
 
     // MARK: - Card
 
-    @ViewBuilder
+    private func buildCardStack() -> some View {
+        ZStack(alignment: .topTrailing) {
+            buildCard()
+            buildCornerIcon()
+        }
+        .contentShape(Rectangle())
+    }
+
     private func buildCard() -> some View {
-        switch type {
-        case .custom(let view):
-            buildCustomCard(view: view)
-        case .icon(let image, let title, let subtitle, let tintColor):
-            buildIconCard(image: image, title: title, subtitle: subtitle, tintColor: tintColor)
-        }
-    }
-
-    // MARK: - Custom
-
-    private func buildCustomCard(view: AnyView) -> some View {
         AppCard {
-            view.frame(maxWidth: .infinity)
-        }
-    }
-
-    // MARK: - Icon
-
-    @ViewBuilder
-    private func buildIconCard(image: Image, title: String, subtitle: String, tintColor: Color) -> some View {
-        AppCard {
-            Group {
-                if size == .expanded {
-                    buildExpandedIconLayout(image: image, title: title, subtitle: subtitle, tintColor: tintColor)
-                } else {
-                    buildCompactIconLayout(image: image, title: title, subtitle: subtitle, tintColor: tintColor)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
-        }
-    }
-
-    private func buildCompactIconLayout(image: Image, title: String, subtitle: String, tintColor: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            image
-                .font(.largeTitle)
-                .foregroundStyle(tintColor)
-            AppText(title, style: .headline)
-                .lineLimit(1)
-            AppText(subtitle, style: .caption, color: .secondary)
-                .lineLimit(1)
-        }
-    }
-
-    private func buildExpandedIconLayout(image: Image, title: String, subtitle: String, tintColor: Color) -> some View {
-        HStack(alignment: .center, spacing: 16) {
-            image
-                .font(.system(size: 40))
-                .foregroundStyle(tintColor)
-            buildExpandedTextStack(title: title, subtitle: subtitle)
-        }
-    }
-
-    private func buildExpandedTextStack(title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            AppText(title, style: .headline)
-            AppText(subtitle, style: .subheadline, color: .secondary)
+            content.frame(maxWidth: .infinity)
         }
     }
 
@@ -115,6 +69,17 @@ struct WidgetView: View {
                 .font(.caption)
                 .foregroundStyle(cornerIconColor)
                 .padding(10)
+                .accessibilityHidden(true)
         }
+    }
+}
+
+// MARK: - Button style
+
+/// Leaves the card exactly as drawn: no tint and no pressed highlight, as when the
+/// card handled the tap with a gesture.
+private struct CardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
