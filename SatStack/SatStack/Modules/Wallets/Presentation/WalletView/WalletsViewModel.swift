@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UserNotifications
 
 /// Wrapper for persisting a wallet's transaction list to SwiftData.
 struct WalletTransactionList: Codable {
@@ -109,6 +110,18 @@ enum WalletPersistenceError: LocalizedError {
 protocol WalletsViewModelProtocol: ObservableObject {
     var uiState: WalletsUiState { get set }
     func showAddWallet()
+
+    /// The add button: shows the add-wallet sheet, first presenting the notification
+    /// permission sheet when the app has not asked for permission yet.
+    func requestAddWallet() async
+
+    /// The permission sheet's Allow button: asks for notification permission, registers
+    /// for push notifications when it is granted, then continues to the add-wallet sheet.
+    func allowNotifications() async
+
+    /// The permission sheet's Skip button: continues to the add-wallet sheet without asking.
+    func skipNotificationPermission()
+
     func selectWallet(_ id: UUID)
     func deselectWallet()
     func showRenameAlert()
@@ -189,6 +202,9 @@ struct WalletsUiState {
 
     /// Controls whether the "Add Wallet" sheet is presented.
     var isPresentingAddSheet: Bool = false
+
+    /// Controls whether the notification permission sheet is presented.
+    var isPresentingNotificationPermission: Bool = false
 
     /// Controls whether the wallet settings sheet is presented.
     var isPresentingWalletSettings: Bool = false
@@ -330,6 +346,10 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     /// Verifies the device owner before revealing a seed phrase or deleting a wallet.
     private let authenticator: DeviceOwnerAuthenticating
 
+    /// Reads and requests the app's notification permission, asked for before the
+    /// first wallet is added.
+    private let notificationAuthorizer: NotificationAuthorizing
+
     /// Combine subscriptions for sync event observation.
     private var cancellables = Set<AnyCancellable>()
 
@@ -348,7 +368,8 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         swiftDataStorage: any PersistentStorable = SwiftDataStorable.shared,
         keychainStorage: SecretStorable = KeychainStorable.shared,
         authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticator(),
-        userDefaults: UserDefaults = .standard
+        userDefaults: UserDefaults = .standard,
+        notificationAuthorizer: NotificationAuthorizing = SystemNotificationAuthorizer()
     ) {
         self.syncManager = syncManager
         self.walletLifecycleService = walletLifecycleService
@@ -356,6 +377,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         self.keychainStorage = keychainStorage
         self.authenticator = authenticator
         self.userDefaults = userDefaults
+        self.notificationAuthorizer = notificationAuthorizer
         subscribeSyncEvents()
         observeSyncModeChange()
         Task { @MainActor in await self.loadWallets() }
@@ -397,6 +419,35 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     func showAddWallet() {
         uiState.importScriptType = .importDefault
         uiState.isPresentingAddSheet = true
+    }
+
+    @MainActor
+    func requestAddWallet() async {
+        if await notificationAuthorizer.authorizationStatus() == .notDetermined {
+            uiState.isPresentingNotificationPermission = true
+        } else {
+            showAddWallet()
+        }
+    }
+
+    @MainActor
+    func allowNotifications() async {
+        do {
+            let granted = try await notificationAuthorizer.requestAuthorization()
+            Log.print.info("[Wallets] Notification permission \(granted ? "granted" : "not granted")")
+            if granted {
+                notificationAuthorizer.registerForRemoteNotifications()
+            }
+        } catch {
+            Log.print.error("[Wallets] Notification permission request failed: \(error.localizedDescription)")
+        }
+        uiState.isPresentingNotificationPermission = false
+        showAddWallet()
+    }
+
+    func skipNotificationPermission() {
+        uiState.isPresentingNotificationPermission = false
+        showAddWallet()
     }
 
     func showWalletSettings() {

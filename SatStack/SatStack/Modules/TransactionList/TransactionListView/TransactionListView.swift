@@ -1,5 +1,4 @@
 import SwiftUI
-import UserNotifications
 
 // MARK: - Factory
 
@@ -43,9 +42,6 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
     @ObservedObject var viewModel: ViewModel
     @EnvironmentObject private var coordinator: TransactionListCoordinator
 
-    @State private var showNotificationPermission = false
-    @State private var showNotificationDeniedAlert = false
-
     init(viewModel: ViewModel) {
         self.viewModel = viewModel
     }
@@ -60,10 +56,10 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                         .presentationDetents([.medium])
                         .presentationDragIndicator(.automatic)
                 }
-                .sheet(isPresented: $showNotificationPermission) {
+                .sheet(isPresented: $viewModel.uiState.isPresentingNotificationPermission) {
                     buildNotificationPermissionSheet()
                 }
-                .alert("Push Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
+                .alert("Push Notifications Disabled", isPresented: $viewModel.uiState.isPresentingNotificationsDisabledAlert) {
                     Button("Settings") {
                         if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                             UIApplication.shared.open(url)
@@ -90,22 +86,13 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
         PermissionRequestView(
             permissionType: .pushNotifications,
             onAllow: {
-                Task {
-                    let granted = try? await UNUserNotificationCenter.current()
-                        .requestAuthorization(options: [.alert, .badge, .sound])
-                    if granted == true {
-                        await MainActor.run {
-                            UIApplication.shared.registerForRemoteNotifications()
-                        }
-                    }
-                    await MainActor.run {
-                        showNotificationPermission = false
-                        coordinator.presentRegisterTransaction()
-                    }
+                Task { @MainActor in
+                    await viewModel.allowNotifications()
+                    coordinator.presentRegisterTransaction()
                 }
             },
             onSkip: {
-                showNotificationPermission = false
+                viewModel.skipNotificationPermission()
                 coordinator.presentRegisterTransaction()
             }
         )
@@ -258,17 +245,12 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
     private func buildToolbar() -> some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Button {
-                Task {
-                    let settings = await UNUserNotificationCenter.current().notificationSettings()
-                    await MainActor.run {
-                        switch settings.authorizationStatus {
-                        case .notDetermined:
-                            showNotificationPermission = true
-                        case .denied:
-                            showNotificationDeniedAlert = true
-                        default:
-                            coordinator.presentRegisterTransaction()
-                        }
+                Task { @MainActor in
+                    // When permission is still to be asked for, or is off, the permission
+                    // sheet or the disabled alert is shown instead; each one then
+                    // continues to the register sheet.
+                    if await viewModel.checkNotificationPermission() {
+                        coordinator.presentRegisterTransaction()
                     }
                 }
             } label: {

@@ -1,9 +1,11 @@
 import SwiftData
+import UserNotifications
 import XCTest
 @testable import SatStack
 
 /// Covers the transaction list refresh (awaited end to end, reusing one chain tip
-/// height for every confirmation count) and the awaited deletion.
+/// height for every confirmation count), the awaited deletion, and the notification
+/// permission asked for before a transaction is watched.
 @MainActor
 final class TransactionListViewModelTests: XCTestCase {
 
@@ -250,6 +252,95 @@ final class TransactionListViewModelTests: XCTestCase {
         XCTAssertNotNil(transaction(sut, Self.txA))
         let stored = try await failingStorage.fetch(WatchTransactionResponse.self, id: Self.txA)
         XCTAssertNotNil(stored)
+    }
+
+    // MARK: - Notification permission
+
+    private struct RequestFailed: Error {}
+
+    private func makeSUT(authorizer: StubNotificationAuthorizer) -> TransactionListViewModel {
+        TransactionListViewModel(storage: storage, mempoolSpaceAPI: api, notificationAuthorizer: authorizer)
+    }
+
+    func test_checkNotificationPermission_notAskedYet_presentsThePermissionSheet() async {
+        let authorizer = StubNotificationAuthorizer(.notDetermined)
+        let sut = makeSUT(authorizer: authorizer)
+
+        let canRegister = await sut.checkNotificationPermission()
+
+        XCTAssertFalse(canRegister)
+        XCTAssertTrue(sut.uiState.isPresentingNotificationPermission)
+        XCTAssertFalse(sut.uiState.isPresentingNotificationsDisabledAlert)
+        XCTAssertEqual(authorizer.requestCount, 0, "The system prompt waits for the sheet's Allow button")
+    }
+
+    func test_checkNotificationPermission_turnedOff_presentsTheDisabledAlert() async {
+        let sut = makeSUT(authorizer: StubNotificationAuthorizer(.denied))
+
+        let canRegister = await sut.checkNotificationPermission()
+
+        XCTAssertFalse(canRegister)
+        XCTAssertTrue(sut.uiState.isPresentingNotificationsDisabledAlert)
+        XCTAssertFalse(sut.uiState.isPresentingNotificationPermission)
+    }
+
+    func test_checkNotificationPermission_allowed_registersRightAway() async {
+        for status in [UNAuthorizationStatus.authorized, .provisional, .ephemeral] {
+            let sut = makeSUT(authorizer: StubNotificationAuthorizer(status))
+
+            let canRegister = await sut.checkNotificationPermission()
+
+            XCTAssertTrue(canRegister, "\(status.rawValue)")
+            XCTAssertFalse(sut.uiState.isPresentingNotificationPermission, "\(status.rawValue)")
+            XCTAssertFalse(sut.uiState.isPresentingNotificationsDisabledAlert, "\(status.rawValue)")
+        }
+    }
+
+    func test_allowNotifications_granted_registersForPushAndClosesTheSheet() async {
+        let authorizer = StubNotificationAuthorizer(.notDetermined, answer: .success(true))
+        let sut = makeSUT(authorizer: authorizer)
+        _ = await sut.checkNotificationPermission()
+
+        await sut.allowNotifications()
+
+        XCTAssertEqual(authorizer.requestCount, 1)
+        XCTAssertEqual(authorizer.registerCount, 1)
+        XCTAssertFalse(sut.uiState.isPresentingNotificationPermission)
+    }
+
+    func test_allowNotifications_declined_doesNotRegisterAndClosesTheSheet() async {
+        let authorizer = StubNotificationAuthorizer(.notDetermined, answer: .success(false))
+        let sut = makeSUT(authorizer: authorizer)
+        _ = await sut.checkNotificationPermission()
+
+        await sut.allowNotifications()
+
+        XCTAssertEqual(authorizer.requestCount, 1)
+        XCTAssertEqual(authorizer.registerCount, 0)
+        XCTAssertFalse(sut.uiState.isPresentingNotificationPermission)
+    }
+
+    func test_allowNotifications_failure_doesNotRegisterAndClosesTheSheet() async {
+        let authorizer = StubNotificationAuthorizer(.notDetermined, answer: .failure(RequestFailed()))
+        let sut = makeSUT(authorizer: authorizer)
+        _ = await sut.checkNotificationPermission()
+
+        await sut.allowNotifications()
+
+        XCTAssertEqual(authorizer.registerCount, 0)
+        XCTAssertFalse(sut.uiState.isPresentingNotificationPermission)
+    }
+
+    func test_skipNotificationPermission_closesTheSheetWithoutAsking() async {
+        let authorizer = StubNotificationAuthorizer(.notDetermined)
+        let sut = makeSUT(authorizer: authorizer)
+        _ = await sut.checkNotificationPermission()
+
+        sut.skipNotificationPermission()
+
+        XCTAssertFalse(sut.uiState.isPresentingNotificationPermission)
+        XCTAssertEqual(authorizer.requestCount, 0)
+        XCTAssertEqual(authorizer.registerCount, 0)
     }
 
     private static func pendingTransaction(_ txId: String) -> WatchTransactionResponse {

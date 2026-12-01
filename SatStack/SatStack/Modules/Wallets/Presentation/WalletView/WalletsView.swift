@@ -1,6 +1,5 @@
 import SwiftUI
 import TipKit
-import UserNotifications
 
 // MARK: - FullScanTip
 
@@ -62,7 +61,6 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showNotificationPermission = false
 
     var body: some View {
         NavigationStack(path: $coordinator.path) {
@@ -70,7 +68,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 .navigationTitle(navigationTitle)
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar { buildToolbar() }
-                .sheet(isPresented: $showNotificationPermission) {
+                .sheet(isPresented: $viewModel.uiState.isPresentingNotificationPermission) {
                     buildNotificationPermissionSheet()
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingAddSheet) {
@@ -402,23 +400,10 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         PermissionRequestView(
             permissionType: .pushNotifications,
             onAllow: {
-                Task {
-                    let granted = try? await UNUserNotificationCenter.current()
-                        .requestAuthorization(options: [.alert, .badge, .sound])
-                    if granted == true {
-                        await MainActor.run {
-                            UIApplication.shared.registerForRemoteNotifications()
-                        }
-                    }
-                    await MainActor.run {
-                        showNotificationPermission = false
-                        viewModel.showAddWallet()
-                    }
-                }
+                Task { await viewModel.allowNotifications() }
             },
             onSkip: {
-                showNotificationPermission = false
-                viewModel.showAddWallet()
+                viewModel.skipNotificationPermission()
             }
         )
     }
@@ -470,16 +455,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    Task {
-                        let settings = await UNUserNotificationCenter.current().notificationSettings()
-                        await MainActor.run {
-                            if settings.authorizationStatus == .notDetermined {
-                                showNotificationPermission = true
-                            } else {
-                                viewModel.showAddWallet()
-                            }
-                        }
-                    }
+                    Task { await viewModel.requestAddWallet() }
                 } label: {
                     Image(systemName: "plus")
                 }

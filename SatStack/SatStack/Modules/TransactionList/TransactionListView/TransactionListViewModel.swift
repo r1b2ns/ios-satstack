@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UserNotifications
 
 // MARK: - Protocol
 
@@ -7,6 +8,19 @@ protocol TransactionListViewModelProtocol: ObservableObject {
     var uiState: TransactionListUiState { get set }
     func loadTransactions() async
     func deleteTransaction(txId: String) async
+
+    /// Checks the notification permission before a transaction is watched. When the app
+    /// has not asked yet it presents the permission sheet; when notifications are off it
+    /// presents the alert that explains it.
+    /// - Returns: `true` when the transaction can be registered right away.
+    func checkNotificationPermission() async -> Bool
+
+    /// The permission sheet's Allow button: asks for notification permission, registers
+    /// for push notifications when it is granted, then closes the sheet.
+    func allowNotifications() async
+
+    /// The permission sheet's Skip button: closes the sheet without asking.
+    func skipNotificationPermission()
 }
 
 // MARK: - UiState
@@ -16,6 +30,12 @@ struct TransactionListUiState {
     var isLoading: Bool = false
     /// TxIds currently being refreshed via the API.
     var loadingTxIds: Set<String> = []
+
+    /// Controls whether the notification permission sheet is presented.
+    var isPresentingNotificationPermission: Bool = false
+
+    /// Controls whether the "Push Notifications Disabled" alert is presented.
+    var isPresentingNotificationsDisabledAlert: Bool = false
 
     var notFoundTransactions: [WatchTransactionResponse] {
         transactions.filter { $0.status == .notFound }
@@ -46,19 +66,24 @@ final class TransactionListViewModel: TransactionListViewModelProtocol {
 
     private let storage: PersistentStorable
     private let mempoolSpaceAPI: MempoolSpaceAPIProtocol
+    private let notificationAuthorizer: NotificationAuthorizing
 
     /// The load in flight. A new load cancels it, so an older refresh never
     /// overwrites the results of a newer one.
     private var loadTask: Task<Void, Never>?
 
+    /// - Parameter notificationAuthorizer: Reads and requests the app's notification
+    ///   permission, asked for before the first transaction is watched.
     init(
         uiState: TransactionListUiState = .init(),
         storage: PersistentStorable,
-        mempoolSpaceAPI: MempoolSpaceAPIProtocol
+        mempoolSpaceAPI: MempoolSpaceAPIProtocol,
+        notificationAuthorizer: NotificationAuthorizing = SystemNotificationAuthorizer()
     ) {
         self.uiState = uiState
         self.storage = storage
         self.mempoolSpaceAPI = mempoolSpaceAPI
+        self.notificationAuthorizer = notificationAuthorizer
     }
 
     /// Convenience initializer that uses the shared SwiftData store and API.
@@ -97,6 +122,40 @@ final class TransactionListViewModel: TransactionListViewModelProtocol {
         } catch {
             Log.print.error("❌ Failed to delete transaction \(txId): \(error.localizedDescription)")
         }
+    }
+
+    // MARK: - Notification permission
+
+    @MainActor
+    func checkNotificationPermission() async -> Bool {
+        switch await notificationAuthorizer.authorizationStatus() {
+        case .notDetermined:
+            uiState.isPresentingNotificationPermission = true
+            return false
+        case .denied:
+            uiState.isPresentingNotificationsDisabledAlert = true
+            return false
+        default:
+            return true
+        }
+    }
+
+    @MainActor
+    func allowNotifications() async {
+        do {
+            let granted = try await notificationAuthorizer.requestAuthorization()
+            Log.print.info("[Transactions] Notification permission \(granted ? "granted" : "not granted")")
+            if granted {
+                notificationAuthorizer.registerForRemoteNotifications()
+            }
+        } catch {
+            Log.print.error("[Transactions] Notification permission request failed: \(error.localizedDescription)")
+        }
+        uiState.isPresentingNotificationPermission = false
+    }
+
+    func skipNotificationPermission() {
+        uiState.isPresentingNotificationPermission = false
     }
 
     // MARK: - Private
