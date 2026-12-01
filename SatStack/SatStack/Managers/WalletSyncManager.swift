@@ -273,6 +273,11 @@ final class WalletSyncManager: WalletSyncManagerProtocol {
     /// A cancelled sync (wallet deleted, or replaced by a full scan) publishes nothing
     /// once it ends: its outcome no longer describes the wallet.
     ///
+    /// Progress reaches the main actor in separate tasks — BDK's script inspector even
+    /// delays some — so it can arrive after the sync ended. Such late progress is dropped:
+    /// it would flip a `.synced` wallet back to `.syncing`, and a wallet stuck there is
+    /// skipped by every later sync and cannot send.
+    ///
     /// - Parameter deliversToDetailView: Publishes `.selectedWalletSynced` instead of
     ///   `.balanceUpdated` + `.transactionsUpdated`.
     @MainActor
@@ -293,7 +298,7 @@ final class WalletSyncManager: WalletSyncManagerProtocol {
 
             let onProgress: @Sendable (Double?) -> Void = { [weak self] progress in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.isRunning(syncId, of: walletId) else { return }
                     self.eventSubject.send(.syncStateChanged(walletId: walletId, state: self.syncState(fromProgress: progress)))
                 }
             }
@@ -327,11 +332,18 @@ final class WalletSyncManager: WalletSyncManagerProtocol {
         return task
     }
 
+    /// True while `syncId` is the wallet's registered sync: it has not ended, been
+    /// cancelled or been replaced.
+    @MainActor
+    private func isRunning(_ syncId: UUID, of walletId: UUID) -> Bool {
+        activeSyncs[walletId]?.id == syncId
+    }
+
     /// Unregisters a finished sync. A newer sync of the wallet (e.g. a full scan that
     /// replaced it) keeps its entry.
     @MainActor
     private func endSync(_ syncId: UUID, of walletId: UUID) {
-        if activeSyncs[walletId]?.id == syncId {
+        if isRunning(syncId, of: walletId) {
             activeSyncs.removeValue(forKey: walletId)
         }
     }

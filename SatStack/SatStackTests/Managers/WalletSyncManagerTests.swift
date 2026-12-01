@@ -2,8 +2,9 @@ import Combine
 import XCTest
 @testable import SatStack
 
-/// Covers how `WalletSyncManager` avoids running two syncs of the same wallet and what it
-/// publishes when a sync is cancelled.
+/// Covers how `WalletSyncManager` avoids running two syncs of the same wallet, what it
+/// publishes when a sync is cancelled, and that progress arriving after a sync ended
+/// cannot mark the wallet as syncing again.
 @MainActor
 final class WalletSyncManagerTests: XCTestCase {
 
@@ -112,7 +113,57 @@ final class WalletSyncManagerTests: XCTestCase {
         XCTAssertFalse(events.contains { $0.isSynced(wallet.id) })
     }
 
+    // MARK: - Late progress
+
+    func test_progressWhileSyncing_isPublished() async throws {
+        service.progressDuringSync = 0.5
+        let detail = Task { await sut.syncSelectedWallet(wallet) }
+
+        try await waitUntil { self.events.contains { $0.isSyncing(self.wallet.id, progress: 0.5) } }
+        service.release()
+        await detail.value
+
+        XCTAssertEqual(lastSyncState(of: wallet.id), .synced)
+    }
+
+    func test_progressArrivingAfterTheSyncEnded_leavesTheWalletSynced() async throws {
+        service.progressAfterSync = 0.5
+        service.release()
+
+        await sut.syncSelectedWallet(wallet)
+        try await waitUntil { self.service.lateProgressDelivered }
+        // Let any main-actor work scheduled by the late callback run.
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(lastSyncState(of: wallet.id), .synced)
+        XCTAssertFalse(events.contains { $0.isSyncing(wallet.id, progress: 0.5) })
+    }
+
+    func test_progressOfACancelledSync_isIgnored() async throws {
+        service.progressAfterSync = 0.5
+        let detail = Task { await sut.syncSelectedWallet(wallet) }
+        try await waitUntil { self.service.syncCallCount == 1 }
+
+        sut.cancelSync(for: wallet.id)
+        service.release()
+        await detail.value
+        try await waitUntil { self.service.lateProgressDelivered }
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertFalse(events.contains { $0.isSyncing(wallet.id, progress: 0.5) })
+    }
+
     // MARK: - Helpers
+
+    /// The state of the last `.syncStateChanged` event published for the wallet.
+    private func lastSyncState(of id: UUID) -> WalletSyncState? {
+        for event in events.reversed() {
+            if case .syncStateChanged(let walletId, let state) = event, walletId == id {
+                return state
+            }
+        }
+        return nil
+    }
 
     private func waitUntil(_ condition: @escaping () -> Bool) async throws {
         for _ in 0..<500 where !condition() {
@@ -128,6 +179,11 @@ private extension WalletSyncEvent {
 
     func isAlreadySyncing(_ id: UUID) -> Bool {
         if case .alreadySyncing(let walletId) = self { return walletId == id }
+        return false
+    }
+
+    func isSyncing(_ id: UUID, progress: Double) -> Bool {
+        if case .syncStateChanged(let walletId, .syncing(let value)) = self { return walletId == id && value == progress }
         return false
     }
 
@@ -152,10 +208,21 @@ final class GatedWalletService: WalletServiceProtocol, @unchecked Sendable {
     private let lock = NSLock()
     private var isReleased = false
     private var syncCalls = 0
+    private var lateProgressSent = false
     private let mock = MockWalletService()
+
+    /// Reported by `syncWallet` as soon as it starts, before waiting for `release()`.
+    var progressDuringSync: Double?
+
+    /// Reported by `syncWallet` shortly after it returned, like BDK's script inspector
+    /// does for small wallets.
+    var progressAfterSync: Double?
 
     /// Number of `syncWallet` and `fullScanWallet` calls so far.
     var syncCallCount: Int { lock.withLock { syncCalls } }
+
+    /// True once `progressAfterSync` was reported.
+    var lateProgressDelivered: Bool { lock.withLock { lateProgressSent } }
 
     /// Lets every waiting and future sync finish.
     func release() {
@@ -187,7 +254,17 @@ final class GatedWalletService: WalletServiceProtocol, @unchecked Sendable {
     }
 
     func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+        if let progressDuringSync {
+            onProgress(progressDuringSync)
+        }
         await waitForRelease()
+        if let progressAfterSync {
+            Task.detached { [self] in
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                onProgress(progressAfterSync)
+                lock.withLock { lateProgressSent = true }
+            }
+        }
         return (1_000, [])
     }
 
