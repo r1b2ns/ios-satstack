@@ -162,10 +162,34 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     @ViewBuilder
     private func buildAddressValidationHint() -> some View {
-        if let hint = viewModel.addressValidationHint {
+        if let message = viewModel.rejectedPaymentRequestMessage {
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.red)
+        } else if let hint = viewModel.addressValidationHint {
             Label(hint, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.red)
+        } else if let request = viewModel.activePaymentRequest {
+            buildPaymentRequestDetails(request)
+        }
+    }
+
+    /// The label and message of the scanned or pasted payment request, as given by the payee.
+    @ViewBuilder
+    private func buildPaymentRequestDetails(_ request: PaymentRequest) -> some View {
+        if request.label != nil || request.message != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                if let label = request.label {
+                    Label(label, systemImage: "person.fill")
+                }
+                if let message = request.message {
+                    Label(message, systemImage: "text.bubble")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .lineLimit(3)
         }
     }
 

@@ -198,6 +198,17 @@
         }
       }
     },
+    "The amount in this payment request is not valid, so it was not used." : {
+      "comment" : "PaymentRequest.ParseError.invalidAmount — shown on the Send screen when a scanned or pasted bitcoin: URI has a malformed amount",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O valor desta solicitação de pagamento não é válido, por isso ela não foi usada."
+          }
+        }
+      }
+    },
     "The Keychain did not return the value that was saved." : {
       "comment" : "WalletPersistenceError.secretVerificationFailed — reading back a just-saved Keychain item returned a different value",
       "localizations" : {
@@ -315,6 +326,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta não é uma frase semente válida."
+          }
+        }
+      }
+    },
+    "This payment request requires “%@”, which SatStack does not support, so it was not used." : {
+      "comment" : "PaymentRequest.ParseError.unsupportedRequirement — shown on the Send screen when a scanned or pasted bitcoin: URI has an unknown req- parameter; %@ = the parameter name",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta solicitação de pagamento exige “%@”, que o SatStack não suporta, por isso não foi usada."
           }
         }
       }

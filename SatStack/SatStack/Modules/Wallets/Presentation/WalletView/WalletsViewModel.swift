@@ -552,19 +552,32 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         }
     }
 
-    /// Prefixes of the extended public keys accepted for watch-only import.
-    static let xpubPrefixes = ["xpub", "ypub", "zpub", "tpub", "upub", "vpub"]
+    /// True when `importWallet(input:)` treats the trimmed `input` as a Bitcoin address.
+    ///
+    /// BDK decides, on any network — so a signet `m…`/`n…`/`2…` address is recognised, and
+    /// an address of the other network gets a precise error instead of a seed phrase one.
+    /// A single word that starts like a bech32 address counts too, so a mistyped one is
+    /// reported as an invalid address.
+    static func isAddressInput(_ trimmed: String) -> Bool {
+        if BDKWalletService.isBitcoinAddress(BDKWalletService.normalizedAddress(trimmed)) {
+            return true
+        }
+        let lowercased = trimmed.lowercased()
+        return !trimmed.contains(where: \.isWhitespace)
+            && ["bc1", "tb1", "bcrt1"].contains { lowercased.hasPrefix($0) }
+    }
 
-    /// Prefixes of the Bitcoin addresses accepted for watch-only import.
-    static let addressPrefixes = ["bc1", "tb1", "1", "3"]
+    /// True when `importWallet(input:)` treats the trimmed `input` as an extended public key.
+    static func isExtendedKeyInput(_ trimmed: String) -> Bool {
+        Wallet.extendedKeyPrefixes.contains { trimmed.hasPrefix($0) }
+    }
 
     /// True when `importWallet(input:)` would treat `input` as a seed phrase,
-    /// i.e. it is neither an extended public key nor an address.
+    /// i.e. it is neither an address nor an extended public key.
     static func isSeedPhraseInput(_ input: String) -> Bool {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        let isWatchOnly = (xpubPrefixes + addressPrefixes).contains { trimmed.hasPrefix($0) }
-        return !isWatchOnly
+        return !isAddressInput(trimmed) && !isExtendedKeyInput(trimmed)
     }
 
     @MainActor
@@ -572,10 +585,14 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let source: WalletImportSource
-        let xpubPrefixes = Self.xpubPrefixes
-        let addressPrefixes = Self.addressPrefixes
 
-        if xpubPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
+        if Self.isAddressInput(trimmed) {
+            let address = BDKWalletService.normalizedAddress(trimmed)
+            guard !uiState.wallets.contains(where: { $0.descriptor == address }) else {
+                throw WalletServiceError.invalidImportSource(String(localized: "This address is already imported."))
+            }
+            source = .address(address)
+        } else if Self.isExtendedKeyInput(trimmed) {
             let scriptType = XpubScriptType.implied(byKey: trimmed) ?? uiState.importScriptType
             // The same key tracked with another script type is a different set of addresses,
             // e.g. to fix an xpub imported before its type could be chosen.
@@ -587,11 +604,6 @@ final class WalletsViewModel: WalletsViewModelProtocol {
                 throw WalletServiceError.invalidImportSource(String(localized: "This xpub is already imported."))
             }
             source = .xpub(trimmed, scriptType: scriptType)
-        } else if addressPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
-            guard !uiState.wallets.contains(where: { $0.descriptor == trimmed }) else {
-                throw WalletServiceError.invalidImportSource(String(localized: "This address is already imported."))
-            }
-            source = .address(trimmed)
         } else {
             let words = WalletImportSource.seedWords(from: trimmed)
             let phrase = words.joined(separator: " ")

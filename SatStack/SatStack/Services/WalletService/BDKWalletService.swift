@@ -390,6 +390,33 @@ extension BDKWalletService {
         }
     }
 
+    /// Normalises a typed, pasted or scanned address. An all-upper-case bech32 address —
+    /// QR codes use upper case for their compact alphanumeric mode — is lowercased; anything
+    /// else is returned unchanged (base58 addresses are case-sensitive, and a mixed-case
+    /// bech32 address stays invalid).
+    static func normalizedAddress(_ address: String) -> String {
+        let lowercased = address.lowercased()
+        let isBech32 = ["bc1", "tb1", "bcrt1"].contains { lowercased.hasPrefix($0) }
+        return isBech32 && address == address.uppercased() ? lowercased : address
+    }
+
+    /// True when BDK parses `text` as a Bitcoin address of any network.
+    static func isBitcoinAddress(_ text: String) -> Bool {
+        do {
+            _ = try Address(address: text, network: BDKNetworkConfig.network)
+            return true
+        } catch AddressParseError.NetworkValidation {
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// True when BDK parses `address` as an address on `BDKNetworkConfig.network`.
+    static func isValidAddress(_ address: String) -> Bool {
+        (try? validateAddress(address)) != nil
+    }
+
     /// Checks with BDK that `address` is a valid address on `BDKNetworkConfig.network`.
     static func validateAddress(_ address: String) throws {
         do {
@@ -533,22 +560,17 @@ extension BDKWalletService {
     ///
     /// - Seed wallets → `loadSeedWallet` (full HD with signing capability)
     /// - xpub/ypub/zpub/tpub/upub/vpub → `loadXpubWallet` (watch-only HD tracking)
-    /// - Bitcoin address (bc1/tb1/1/3) → `loadAddressWallet` (single-address watch-only)
+    /// - Any other descriptor is a Bitcoin address → `loadAddressWallet` (single-address watch-only)
     func loadBDKWallet(for wallet: Wallet) throws -> (BitcoinDevKit.Wallet, Persister) {
         if wallet.mnemonicPhrase != nil {
             return try loadSeedWallet(for: wallet)
         }
 
         if let descriptor = wallet.descriptor {
-            let xpubPrefixes = ["xpub", "ypub", "zpub", "tpub", "upub", "vpub"]
-            let addressPrefixes = ["bc1", "tb1", "1", "3"]
-
-            if xpubPrefixes.contains(where: { descriptor.hasPrefix($0) }) {
-                return try loadXpubWallet(for: wallet, xpub: descriptor)
-            }
-            if addressPrefixes.contains(where: { descriptor.hasPrefix($0) }) {
+            if wallet.isAddressWallet {
                 return try loadAddressWallet(for: wallet, address: descriptor)
             }
+            return try loadXpubWallet(for: wallet, xpub: descriptor)
         }
 
         throw WalletServiceError.unknown("Unable to determine wallet type for \(wallet.id.uuidString).")

@@ -97,6 +97,76 @@ final class SendBitcoinViewModelTests: XCTestCase {
         XCTAssertFalse(sut.isFormValid)
     }
 
+    // MARK: - Recipient (BIP21)
+
+    func test_handleScannedCode_upperCaseURI_fillsLowercasedAddressAndAmount() {
+        let sut = makeSUT(format: .bitcoin)
+        sut.uiState.address = ""
+
+        sut.handleScannedCode("BITCOIN:\(Self.recipient.uppercased())?AMOUNT=0.00123")
+
+        XCTAssertEqual(sut.uiState.address, Self.recipient)
+        XCTAssertEqual(sut.uiState.amountText, "0.00123")
+        XCTAssertEqual(sut.amountSats, 123_000)
+        XCTAssertTrue(sut.isAddressValid)
+        XCTAssertFalse(sut.uiState.isPresentingScanner)
+    }
+
+    func test_handleScannedCode_amount_isTypedInTheUsersUnit() {
+        let sats = makeSUT(format: .sats)
+        sats.handleScannedCode("bitcoin:\(Self.recipient)?amount=0.00123")
+        XCTAssertEqual(sats.uiState.amountText, "123000")
+        XCTAssertEqual(sats.amountSats, 123_000)
+
+        let portuguese = makeSUT(format: .bitcoin, locale: Locale(identifier: "pt_BR"))
+        portuguese.handleScannedCode("bitcoin:\(Self.recipient)?amount=0.00123")
+        XCTAssertEqual(portuguese.uiState.amountText, "0,00123")
+        XCTAssertEqual(portuguese.amountSats, 123_000)
+    }
+
+    func test_handleScannedCode_labelAndMessage_areShownForThatAddress() {
+        let sut = makeSUT(format: .bitcoin)
+
+        sut.handleScannedCode("bitcoin:\(Self.recipient)?label=Coffee%20Shop&message=Order%2042")
+
+        XCTAssertEqual(sut.activePaymentRequest?.label, "Coffee Shop")
+        XCTAssertEqual(sut.activePaymentRequest?.message, "Order 42")
+
+        sut.uiState.address = "something else"
+        XCTAssertNil(sut.activePaymentRequest)
+    }
+
+    func test_handleScannedCode_unknownRequiredParameter_fillsNothing() {
+        let sut = makeSUT(format: .bitcoin)
+        sut.uiState.amountText = "0.5"
+
+        sut.handleScannedCode("bitcoin:\(Self.recipient)?amount=1&req-unknown=1")
+
+        XCTAssertEqual(sut.uiState.address, "")
+        XCTAssertEqual(sut.uiState.amountText, "0.5")
+        XCTAssertNotNil(sut.rejectedPaymentRequestMessage)
+        XCTAssertFalse(sut.isFormValid)
+    }
+
+    func test_prepare_upperCaseAddress_sendsToTheLowercasedAddress() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.address = Self.recipient.uppercased()
+        sut.uiState.amountText = "1000"
+
+        await sut.prepareTransaction()
+
+        XCTAssertEqual(walletService.prepareCalls.first?.address, Self.recipient)
+    }
+
+    func test_isAddressValid_badChecksum_isInvalid() {
+        let sut = makeSUT(format: .sats)
+        // Last character changed: right length and alphabet, wrong checksum.
+        sut.uiState.address = String(Self.recipient.dropLast()) + (Self.recipient.hasSuffix("q") ? "p" : "q")
+
+        XCTAssertFalse(sut.isAddressValid)
+        XCTAssertNotNil(sut.addressValidationHint)
+    }
+
     // MARK: - Balance checks
 
     func test_isAmountExceedsBalance_comparesExactSats() {

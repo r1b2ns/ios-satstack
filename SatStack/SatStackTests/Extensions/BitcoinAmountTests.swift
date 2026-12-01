@@ -103,4 +103,21 @@ final class BitcoinAmountTests: XCTestCase {
         XCTAssertEqual(BitcoinAmount.sats(fromBitcoin: .infinity), 0)
         XCTAssertEqual(BitcoinAmount.sats(fromBitcoin: 1e12), BitcoinAmount.maxSupplySats)
     }
+
+    // MARK: - bitcoinString(fromSats:)
+
+    func test_bitcoinString_dropsTrailingZeros() {
+        XCTAssertEqual(BitcoinAmount.bitcoinString(fromSats: 100_000), "0.001")
+        XCTAssertEqual(BitcoinAmount.bitcoinString(fromSats: 100_000_000), "1")
+        XCTAssertEqual(BitcoinAmount.bitcoinString(fromSats: 1), "0.00000001")
+        XCTAssertEqual(BitcoinAmount.bitcoinString(fromSats: 0), "0")
+        XCTAssertEqual(BitcoinAmount.bitcoinString(fromSats: 2_030_000_000, decimalSeparator: ","), "20,3")
+    }
+
+    func test_bitcoinString_roundTripsThroughParseBitcoin() {
+        let samples: [UInt64] = [1, 58, 29_000_000, 123_456_789, BitcoinAmount.maxSupplySats]
+        for sats in samples {
+            XCTAssertEqual(BitcoinAmount.parseBitcoin(BitcoinAmount.bitcoinString(fromSats: sats), locale: enUS), sats)
+        }
+    }
 }

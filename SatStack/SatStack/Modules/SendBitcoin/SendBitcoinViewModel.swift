@@ -66,6 +66,13 @@ struct SendBitcoinUiState {
     /// The destination Bitcoin address entered by the user.
     var address: String = ""
 
+    /// The scanned or pasted payment request the address came from, or `nil`. Its label
+    /// and message are shown while the address field still holds its address.
+    var paymentRequest: PaymentRequest? = nil
+
+    /// Why the last scanned or pasted payment request was not used, or `nil`.
+    var rejectedPaymentRequestMessage: String? = nil
+
     /// The amount in BTC entered by the user (text to support decimal input).
     var amountText: String = ""
 
@@ -127,11 +134,21 @@ protocol SendBitcoinViewModelProtocol: ObservableObject {
     /// Fetches recommended fee rates from mempool.space.
     func loadFees() async
 
-    /// Reads the clipboard and populates the address field.
+    /// Fills the recipient from the clipboard: an address, or a BIP21 URI with its amount.
     func pasteAddress()
 
-    /// Processes a scanned QR code result, stripping the `bitcoin:` URI prefix if present.
+    /// Fills the recipient from a scanned QR code: an address, or a BIP21 URI with its amount.
     func handleScannedCode(_ code: String)
+
+    /// The address field, trimmed and normalised: what is validated and paid.
+    var recipientAddress: String { get }
+
+    /// The payment request whose address is in the address field, or `nil`.
+    var activePaymentRequest: PaymentRequest? { get }
+
+    /// Why the scanned or pasted payment request was not used, shown until the user
+    /// enters an address; otherwise `nil`.
+    var rejectedPaymentRequestMessage: String? { get }
 
     /// Returns the fee rate in sat/vB for the given option, or `nil` if fees haven't loaded.
     func feeRate(for option: FeeOption) -> Int?
@@ -257,28 +274,42 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
 
     func pasteAddress() {
         guard let clipboard = UIPasteboard.general.string, !clipboard.isEmpty else { return }
-        uiState.address = parseBitcoinAddress(from: clipboard)
+        applyRecipient(from: clipboard)
     }
 
     func handleScannedCode(_ code: String) {
-        uiState.address = parseBitcoinAddress(from: code)
+        applyRecipient(from: code)
         uiState.isPresentingScanner = false
+    }
+
+    var recipientAddress: String {
+        BDKWalletService.normalizedAddress(uiState.address.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    var activePaymentRequest: PaymentRequest? {
+        guard let request = uiState.paymentRequest, request.address == recipientAddress else { return nil }
+        return request
+    }
+
+    var rejectedPaymentRequestMessage: String? {
+        recipientAddress.isEmpty ? uiState.rejectedPaymentRequestMessage : nil
     }
 
     // MARK: - Address validation
 
-    /// True when the address field is non-empty and matches the current network.
+    /// True when the address field is empty or holds an address BDK accepts for the
+    /// current network (checksum included).
     var isAddressValid: Bool {
-        let address = uiState.address
+        let address = recipientAddress
         guard !address.isEmpty else { return true } // Empty is not invalid, just incomplete
-        return Self.validateAddress(address)
+        return BDKWalletService.isValidAddress(address)
     }
 
     /// A hint message shown when the address doesn't match the network, or `nil` when valid/empty.
     var addressValidationHint: String? {
-        let address = uiState.address
+        let address = recipientAddress
         guard !address.isEmpty else { return nil }
-        if Self.validateAddress(address) { return nil }
+        if BDKWalletService.isValidAddress(address) { return nil }
 
         let networkName = NetworkConfig.networkName
         return "Invalid address for \(networkName)"
@@ -333,7 +364,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
 
     /// True when all fields are valid and the form can be reviewed.
     var isFormValid: Bool {
-        let hasAddress = !uiState.address.isEmpty
+        let hasAddress = !recipientAddress.isEmpty
         let hasAmount = (amountSats ?? 0) > 0
         let hasFee = uiState.selectedFee != nil
         let hasFees = uiState.recommendedFees != nil
@@ -369,7 +400,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         do {
             let prepared = try await walletService.prepareTransaction(
                 from: wallet,
-                to: uiState.address,
+                to: recipientAddress,
                 amountSats: amountSats,
                 feeRateSatVB: UInt64(clamping: rate)
             )
@@ -484,39 +515,31 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
 
     // MARK: - Private
 
-    /// Strips `bitcoin:` URI scheme and query parameters from a raw string,
-    /// returning only the bare Bitcoin address.
-    private func parseBitcoinAddress(from input: String) -> String {
-        var address = input.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Handle BIP-21 URI: bitcoin:<address>?amount=X&label=Y
-        if address.lowercased().hasPrefix("bitcoin:") {
-            address = String(address.dropFirst("bitcoin:".count))
-            if let queryIndex = address.firstIndex(of: "?") {
-                address = String(address[..<queryIndex])
+    /// Fills the form from a scanned or pasted text: the address and, for a BIP21 URI,
+    /// its amount. A URI that must not be used (unknown `req-` parameter, invalid amount)
+    /// fills nothing and clears the address, so nothing from it can be sent.
+    private func applyRecipient(from text: String) {
+        do {
+            let request = try PaymentRequest.parse(text)
+            uiState.address = request.address
+            uiState.paymentRequest = request
+            uiState.rejectedPaymentRequestMessage = nil
+            if let amountSats = request.amountSats {
+                uiState.amountText = amountText(fromSats: amountSats)
             }
+        } catch {
+            Log.print.warning("[SendBitcoin] Payment request not used: \(error.localizedDescription)")
+            uiState.address = ""
+            uiState.paymentRequest = nil
+            uiState.rejectedPaymentRequestMessage = error.localizedDescription
         }
-
-        return address
     }
 
-    /// Validates a Bitcoin address against the currently configured network using regex.
-    ///
-    /// - Mainnet: P2PKH (`1...`), P2SH (`3...`), Bech32/Bech32m (`bc1...`)
-    /// - Signet/Testnet: P2PKH (`m.../n...`), P2SH (`2...`), Bech32/Bech32m (`tb1...`)
-    private static func validateAddress(_ address: String) -> Bool {
-        let pattern: String
-
-        switch BDKNetworkConfig.network {
-        case .bitcoin:
-            // Mainnet: 1..., 3..., bc1...
-            pattern = #"^(1[1-9A-HJ-NP-Za-km-z]{25,34}|3[1-9A-HJ-NP-Za-km-z]{25,34}|bc1[a-zA-HJ-NP-Z0-9]{25,90})$"#
-
-        default:
-            // Signet / Testnet: m..., n..., 2..., tb1...
-            pattern = #"^([mn2][1-9A-HJ-NP-Za-km-z]{25,34}|tb1[a-zA-HJ-NP-Z0-9]{25,90})$"#
+    /// `sats` as text for the amount field, in the unit the user types amounts in.
+    private func amountText(fromSats sats: UInt64) -> String {
+        switch balanceFormat() {
+        case .bitcoin, .fiat: return BitcoinAmount.bitcoinString(fromSats: sats, decimalSeparator: locale.decimalSeparator ?? ".")
+        case .sats, .bip177:  return String(sats)
         }
-
-        return address.range(of: pattern, options: .regularExpression) != nil
     }
 }

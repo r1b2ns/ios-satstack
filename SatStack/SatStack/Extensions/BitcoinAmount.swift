@@ -37,6 +37,23 @@ enum BitcoinAmount {
         Double(sats) / Double(satsPerBitcoin)
     }
 
+    /// Formats satoshis as a BTC amount without trailing zeros (`100_000` → `"0.001"`,
+    /// `100_000_000` → `"1"`), which `parseBitcoin` reads back exactly.
+    ///
+    /// - Parameter decimalSeparator: Separator between whole bitcoins and the fraction.
+    static func bitcoinString(fromSats sats: UInt64, decimalSeparator: String = ".") -> String {
+        let whole = sats / satsPerBitcoin
+        let fraction = sats % satsPerBitcoin
+        guard fraction > 0 else { return String(whole) }
+
+        var digits = String(fraction)
+        digits = String(repeating: "0", count: maxFractionDigits - digits.count) + digits
+        while digits.hasSuffix("0") {
+            digits.removeLast()
+        }
+        return "\(whole)\(decimalSeparator)\(digits)"
+    }
+
     // MARK: - User input
 
     /// Parses a whole number of satoshis typed by the user (`"58"` → `58`).
