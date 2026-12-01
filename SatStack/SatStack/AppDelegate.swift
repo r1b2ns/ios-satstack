@@ -16,6 +16,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         let syncMode = UserDefaults.standard.preferredSyncMode
         Log.print.info("[App] SyncMode: \(syncMode.displayName) (\(syncMode.rawValue))")
 
+        // Mirror the balance format to the App Group so the Live Activity uses it.
+        UserDefaults.standard.syncPreferredBalanceFormatToAppGroup()
+
         // Register the background processing task for wallet synchronisation.
         BackgroundSyncManager.shared.registerBackgroundTask()
 

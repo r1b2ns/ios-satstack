@@ -306,12 +306,13 @@ private extension TransactionStatus {
 private extension Double {
     /// Formats a BTC value using the user's preferred balance display format.
     ///
-    /// Reads `UserDefaults.standard` with the same key as the main app.
-    /// Falls back to BTC format for the `.fiat` case, since price data
-    /// is not available in the widget extension.
+    /// Reads the App Group defaults, where the main app mirrors the preference
+    /// under the same key. Falls back to BTC format for the `.fiat` case, since
+    /// price data is not available in the widget extension.
     var balanceFormatted: String {
-        let sats = UInt64(abs(self) * 100_000_000)
-        switch UserDefaults.standard.string(forKey: "preferredBalanceFormat") {
+        // Round instead of truncating: 0.29 BTC is 28,999,999.999… in binary floating point.
+        let sats = UInt64((abs(self) * 100_000_000).rounded())
+        switch AppGroupStore.defaults.string(forKey: "preferredBalanceFormat") {
         case "sats":
             let formatter = NumberFormatter()
             formatter.numberStyle = .decimal

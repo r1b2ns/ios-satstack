@@ -142,7 +142,17 @@ extension UserDefaults {
         }
         set {
             set(newValue.rawValue, forKey: Self.preferredBalanceFormatKey)
+            // Sync to App Group so the widget extension (Live Activity) can read the preference
+            AppGroupStore.defaults.set(newValue.rawValue, forKey: Self.preferredBalanceFormatKey)
         }
+    }
+
+    /// Copies the stored balance format to the App Group without changing it.
+    ///
+    /// Call once at launch so a choice saved before the App Group mirror existed
+    /// also reaches the widget extension.
+    func syncPreferredBalanceFormatToAppGroup() {
+        AppGroupStore.defaults.set(preferredBalanceFormat.rawValue, forKey: Self.preferredBalanceFormatKey)
     }
 }
 
