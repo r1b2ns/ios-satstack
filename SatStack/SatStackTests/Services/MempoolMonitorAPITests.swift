@@ -190,6 +190,28 @@ final class MempoolMonitorAPITests: XCTestCase {
         )
     }
 
+    // MARK: - Invalid configuration
+
+    func test_watchTransaction_withoutValidBaseURL_throwsInvalidURL() async {
+        sut = MempoolMonitorAPI(baseURL: nil, network: mockNetwork)
+
+        await assertThrowsHTTPError(.invalidURL) {
+            try await self.sut.watchTransaction(txId: "abc", deviceToken: "def", activityToken: nil)
+        }
+        XCTAssertEqual(mockNetwork.callCount, 0, "Nothing is sent without a valid server URL")
+    }
+
+    func test_makeBaseURL_buildsSchemeAndHost() {
+        XCTAssertEqual(
+            MempoolMonitorAPI.makeBaseURL(scheme: "https", host: "api.example.com:8443"),
+            URL(string: "https://api.example.com:8443")
+        )
+    }
+
+    func test_makeBaseURL_withoutHost_returnsNil() {
+        XCTAssertNil(MempoolMonitorAPI.makeBaseURL(scheme: "https", host: ""))
+    }
+
     // MARK: - Helpers
 
     private func requestBody(
