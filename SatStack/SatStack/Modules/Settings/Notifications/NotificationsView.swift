@@ -24,7 +24,8 @@ private struct NotificationsEntry: View {
 
 // MARK: - View
 
-/// Shows whether the app may send notifications and opens its notification
+/// Shows whether the app may send notifications. Before the app has asked, it offers
+/// to allow them (the system prompt); afterwards it opens the app's notification
 /// settings. The status is read again whenever the app returns to the foreground,
 /// e.g. after the user changed it in Settings.
 struct NotificationsView<ViewModel: NotificationsViewModelProtocol>: View {
@@ -40,7 +41,7 @@ struct NotificationsView<ViewModel: NotificationsViewModelProtocol>: View {
     var body: some View {
         List {
             buildStatusSection()
-            buildSettingsSection()
+            buildActionSection()
         }
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
@@ -94,7 +95,30 @@ struct NotificationsView<ViewModel: NotificationsViewModelProtocol>: View {
         }
     }
 
-    // MARK: - Settings
+    // MARK: - Action
+
+    @ViewBuilder
+    private func buildActionSection() -> some View {
+        switch viewModel.uiState.status.action {
+        case .requestPermission:
+            buildAllowSection()
+        case .openSettings:
+            buildSettingsSection()
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func buildAllowSection() -> some View {
+        Section {
+            Button {
+                Task { await viewModel.requestPermission() }
+            } label: {
+                Text("Allow Notifications")
+            }
+            .disabled(viewModel.uiState.isRequestingPermission)
+        }
+    }
 
     private func buildSettingsSection() -> some View {
         Section {

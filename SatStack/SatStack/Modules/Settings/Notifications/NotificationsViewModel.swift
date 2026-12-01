@@ -68,12 +68,37 @@ enum NotificationPermissionStatus: Equatable {
         case .notDetermined:    return "bell"
         }
     }
+
+    /// What the screen offers for this status, or `nil` while it is being read.
+    ///
+    /// Before the app has asked, the Settings app has no notification settings for
+    /// it, so the screen asks for permission instead of opening them.
+    var action: NotificationPermissionAction? {
+        switch self {
+        case .checking:                            return nil
+        case .notDetermined:                       return .requestPermission
+        case .allowed, .deliveredQuietly, .denied: return .openSettings
+        }
+    }
+}
+
+/// The button the Notifications screen shows under the status.
+enum NotificationPermissionAction: Equatable {
+
+    /// "Allow Notifications": shows the system permission prompt.
+    case requestPermission
+
+    /// "Open Notification Settings": opens the app's page in the Settings app.
+    case openSettings
 }
 
 // MARK: - UiState
 
 struct NotificationsUiState {
     var status: NotificationPermissionStatus = .checking
+
+    /// `true` while the system permission prompt is up, so it is not asked twice.
+    var isRequestingPermission = false
 }
 
 // MARK: - Protocol
@@ -84,6 +109,10 @@ protocol NotificationsViewModelProtocol: ObservableObject {
 
     /// Reads the current notification permission.
     func refresh() async
+
+    /// Asks for notification permission, registers for push notifications when it is
+    /// granted, then reads the permission again.
+    func requestPermission() async
 }
 
 // MARK: - ViewModel
@@ -93,22 +122,40 @@ final class NotificationsViewModel: NotificationsViewModelProtocol {
 
     @Published var uiState: NotificationsUiState
 
-    private let authorizationStatus: @Sendable () async -> UNAuthorizationStatus
+    private let authorizer: NotificationAuthorizing
 
-    /// - Parameter authorizationStatus: Returns the app's current notification authorization.
+    /// - Parameter authorizer: Reads and requests the app's notification permission.
     init(
         uiState: NotificationsUiState = .init(),
-        authorizationStatus: @escaping @Sendable () async -> UNAuthorizationStatus = {
-            await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        }
+        authorizer: NotificationAuthorizing = SystemNotificationAuthorizer()
     ) {
         self.uiState = uiState
-        self.authorizationStatus = authorizationStatus
+        self.authorizer = authorizer
     }
 
     func refresh() async {
-        let status = NotificationPermissionStatus(await authorizationStatus())
+        let status = NotificationPermissionStatus(await authorizer.authorizationStatus())
         uiState.status = status
         Log.print.info("[Notifications] Authorization status: \(String(describing: status))")
+    }
+
+    /// Requests permission as the rest of the app does (alerts, badges and sounds) and,
+    /// when it is granted, registers with APNs so watched transactions can notify.
+    func requestPermission() async {
+        guard !uiState.isRequestingPermission else { return }
+        uiState.isRequestingPermission = true
+
+        do {
+            let granted = try await authorizer.requestAuthorization()
+            Log.print.info("[Notifications] Permission \(granted ? "granted" : "not granted")")
+            if granted {
+                authorizer.registerForRemoteNotifications()
+            }
+        } catch {
+            Log.print.error("[Notifications] Permission request failed: \(error.localizedDescription)")
+        }
+
+        uiState.isRequestingPermission = false
+        await refresh()
     }
 }

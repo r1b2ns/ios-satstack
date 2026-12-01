@@ -574,7 +574,7 @@
       }
     },
     "Allow Notifications" : {
-      "comment" : "PermissionRequestView — button label",
+      "comment" : "PermissionRequestView — button label; NotificationsView — button that asks for notification permission",
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
