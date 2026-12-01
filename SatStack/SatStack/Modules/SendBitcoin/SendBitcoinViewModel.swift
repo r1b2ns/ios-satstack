@@ -99,6 +99,12 @@ struct SendBitcoinUiState {
     /// True once the user explicitly accepted an unusually high fee on the review screen.
     var isHighFeeAcknowledged: Bool = false
 
+    /// True while the device owner is being asked to authenticate before sending.
+    var isAuthenticating: Bool = false
+
+    /// True when sending was refused because the device owner cannot be verified.
+    var isAuthenticationError: Bool = false
+
     /// True while the reviewed transaction is being signed and broadcast.
     var isBroadcasting: Bool = false
 
@@ -168,7 +174,8 @@ protocol SendBitcoinViewModelProtocol: ObservableObject {
     /// and any unusually high fee has been explicitly acknowledged.
     var isSendEnabled: Bool { get }
 
-    /// Signs and broadcasts the reviewed transaction, unchanged.
+    /// Asks the device owner to authenticate, then signs and broadcasts the reviewed
+    /// transaction, unchanged.
     func broadcastTransaction() async
 }
 
@@ -183,6 +190,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     private let api: MempoolSpaceAPIProtocol
     private let monitorAPI: MempoolMonitorAPIProtocol
     private let liveActivityManager: any LiveActivityManaging
+    private let authenticator: DeviceOwnerAuthenticating
     private let balanceFormat: () -> BalanceDisplayFormat
     private let locale: Locale
 
@@ -212,6 +220,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         api: MempoolSpaceAPIProtocol = MempoolSpaceAPI.shared,
         monitorAPI: MempoolMonitorAPIProtocol = MempoolMonitorAPI.shared,
         liveActivityManager: (any LiveActivityManaging)? = nil,
+        authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticator(),
         balanceFormat: @escaping () -> BalanceDisplayFormat = { UserDefaults.standard.preferredBalanceFormat },
         locale: Locale = .current
     ) {
@@ -219,6 +228,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         self.walletService = walletService
         self.api = api
         self.monitorAPI = monitorAPI
+        self.authenticator = authenticator
         self.balanceFormat = balanceFormat
         self.locale = locale
         if let liveActivityManager {
@@ -344,7 +354,8 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     @MainActor
     @discardableResult
     func prepareTransaction() async -> Bool {
-        guard !uiState.isPreparing, !uiState.isBroadcasting, uiState.broadcastTxId == nil,
+        guard !uiState.isPreparing, !uiState.isAuthenticating, !uiState.isBroadcasting,
+              uiState.broadcastTxId == nil,
               isFormValid,
               let amountSats,
               let selectedFee = uiState.selectedFee,
@@ -396,6 +407,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
 
     var isSendEnabled: Bool {
         uiState.preparedTransaction != nil
+            && !uiState.isAuthenticating
             && !uiState.isBroadcasting
             && uiState.broadcastTxId == nil
             && (feeWarnings.isEmpty || uiState.isHighFeeAcknowledged)
@@ -407,13 +419,29 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     func broadcastTransaction() async {
         // Re-entrancy guard: a double tap must never broadcast twice, and nothing
         // may be sent again once this flow has produced a txid.
-        guard !uiState.isBroadcasting, uiState.broadcastTxId == nil else {
+        guard !uiState.isAuthenticating, !uiState.isBroadcasting, uiState.broadcastTxId == nil else {
             Log.print.warning("[SendBitcoin] Ignoring broadcast request: one is already in flight or done.")
             return
         }
         guard let prepared = uiState.preparedTransaction else { return }
         guard feeWarnings.isEmpty || uiState.isHighFeeAcknowledged else {
             Log.print.warning("[SendBitcoin] Unusually high fee was not acknowledged; not sending.")
+            return
+        }
+
+        // Only the device owner may move funds.
+        uiState.isAuthenticating = true
+        let authentication = await authenticator.authenticate(reason: String(localized: "Authenticate to send bitcoin."))
+        uiState.isAuthenticating = false
+        switch authentication {
+        case .authenticated:
+            break
+        case .denied:
+            Log.print.warning("[SendBitcoin] Device owner authentication denied; not sending.")
+            return
+        case .unavailable:
+            uiState.errorMessage = DeviceOwnerAuthenticationResult.unavailableMessage
+            uiState.isAuthenticationError = true
             return
         }
 

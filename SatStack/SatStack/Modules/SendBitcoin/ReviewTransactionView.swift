@@ -202,6 +202,11 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .disabled(!viewModel.isSendEnabled)
+        .alert("Authentication Required", isPresented: $viewModel.uiState.isAuthenticationError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.uiState.errorMessage ?? "")
+        }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)

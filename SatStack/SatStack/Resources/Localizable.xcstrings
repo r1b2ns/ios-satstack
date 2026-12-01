@@ -204,6 +204,50 @@
         }
       }
     },
+    "Authenticate to delete this wallet." : {
+      "comment" : "WalletsViewModel — Face ID / passcode prompt reason before deleting a wallet",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autentique-se para excluir esta carteira."
+          }
+        }
+      }
+    },
+    "Authenticate to send bitcoin." : {
+      "comment" : "SendBitcoinViewModel — Face ID / passcode prompt reason before sending",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autentique-se para enviar bitcoin."
+          }
+        }
+      }
+    },
+    "Authenticate to view your seed phrase." : {
+      "comment" : "WalletsViewModel — Face ID / passcode prompt reason before showing the seed phrase backup",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autentique-se para ver sua frase semente."
+          }
+        }
+      }
+    },
+    "Authentication Required" : {
+      "comment" : "ReviewTransactionView / WalletSettingsSheet — alert title when device-owner authentication is unavailable",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autenticação Necessária"
+          }
+        }
+      }
+    },
     "Available:" : {
       "comment" : "SendBitcoinView — available balance footer label",
       "localizations" : {
@@ -1609,6 +1653,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enviando…"
+          }
+        }
+      }
+    },
+    "Set up a device passcode in Settings to protect your wallet before continuing." : {
+      "comment" : "DeviceOwnerAuthenticator — shown when a protected wallet action is refused because the device has no passcode",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configure um código de acesso do dispositivo em Ajustes para proteger sua carteira antes de continuar."
           }
         }
       }

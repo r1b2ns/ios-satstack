@@ -222,6 +222,9 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WALLET_ENABLED"
           # Camera: only the wallet QR scanner (send flow) uses it.
           INFOPLIST_KEY_NSCameraUsageDescription: "Used to scan Bitcoin QR codes when sending a transaction."
+          # Face ID: confirms the device owner before sending, showing a seed phrase
+          # or deleting a wallet (DeviceOwnerAuthenticator). Wallet-only, like the camera.
+          INFOPLIST_KEY_NSFaceIDUsageDescription: "Used to confirm it is you before sending bitcoin, showing a seed phrase or deleting a wallet."
         Release:
           # APNs production entitlements for App Store / TestFlight builds
           CODE_SIGN_ENTITLEMENTS: SatStack/SatStackPRD.entitlements

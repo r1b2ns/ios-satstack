@@ -6,8 +6,9 @@ import SwiftUI
 ///
 /// Options:
 /// - **Change Name** — dismisses the sheet and triggers the rename alert
-/// - **Backup** — navigates to `SeedPhraseView` in read-only mode
-/// - **Delete** — shows a confirmation alert; on confirmation removes the wallet
+/// - **Backup** — after device-owner authentication, navigates to `SeedPhraseView` in read-only mode
+/// - **Delete** — shows a confirmation alert; on confirmation and device-owner
+///   authentication removes the wallet
 struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
 
     let wallet: Wallet
@@ -32,6 +33,11 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                 } message: {
                     Text("Are you sure you want to delete \"\(wallet.name)\"? This action cannot be undone.")
                 }
+        }
+        .alert("Authentication Required", isPresented: $viewModel.uiState.isPresentingAuthenticationError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.uiState.authenticationErrorMessage ?? "")
         }
         .presentationDetents([.medium, .large], selection: $sheetDetent)
         .presentationDragIndicator(.visible)
@@ -60,7 +66,11 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                         iconColor: .orange,
                         title: "Backup"
                     ) {
-                        showBackup = true
+                        Task {
+                            if await viewModel.authorizeSeedBackup() {
+                                showBackup = true
+                            }
+                        }
                     }
                 }
                 
@@ -136,8 +146,11 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
     @ViewBuilder
     private func buildDeleteAlertActions() -> some View {
         Button("Yes", role: .destructive) {
-            viewModel.deleteWallet(id: wallet.id)
-            dismiss()
+            Task {
+                if await viewModel.deleteWallet(id: wallet.id) {
+                    dismiss()
+                }
+            }
         }
         Button("Cancel", role: .cancel) {}
     }

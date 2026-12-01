@@ -10,16 +10,19 @@ final class SendBitcoinViewModelTests: XCTestCase {
 
     private var walletService: SpyWalletService!
     private var liveActivityManager: StubLiveActivityManager!
+    private var authenticator: StubDeviceOwnerAuthenticator!
 
     override func setUp() {
         super.setUp()
         walletService = SpyWalletService()
         liveActivityManager = StubLiveActivityManager()
+        authenticator = StubDeviceOwnerAuthenticator(result: .authenticated)
     }
 
     override func tearDown() {
         walletService = nil
         liveActivityManager = nil
+        authenticator = nil
         super.tearDown()
     }
 
@@ -42,6 +45,7 @@ final class SendBitcoinViewModelTests: XCTestCase {
             api: MempoolSpaceAPI(network: MockNetworkManager()),
             monitorAPI: MempoolMonitorAPI(baseURL: URL(string: "https://api.example.com")!, apiKey: "", network: monitorNetwork),
             liveActivityManager: liveActivityManager,
+            authenticator: authenticator,
             balanceFormat: { format },
             locale: locale
         )
@@ -324,5 +328,45 @@ final class SendBitcoinViewModelTests: XCTestCase {
         XCTAssertNil(sut.uiState.broadcastTxId)
         XCTAssertFalse(sut.uiState.isBroadcasting)
         XCTAssertTrue(sut.isSendEnabled)
+    }
+
+    // MARK: - Device-owner authentication
+
+    func test_broadcast_requiresDeviceOwnerAuthentication() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
+
+        await sut.broadcastTransaction()
+
+        XCTAssertEqual(authenticator.reasons.count, 1)
+        XCTAssertEqual(walletService.broadcastCalls.count, 1)
+    }
+
+    func test_broadcast_authenticationDenied_doesNotSend() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
+        authenticator.result = .denied
+
+        await sut.broadcastTransaction()
+
+        XCTAssertTrue(walletService.broadcastCalls.isEmpty)
+        XCTAssertFalse(sut.uiState.isAuthenticationError)
+        XCTAssertFalse(sut.uiState.isAuthenticating)
+        XCTAssertTrue(sut.isSendEnabled)
+    }
+
+    func test_broadcast_authenticationUnavailable_doesNotSendAndExplains() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
+        authenticator.result = .unavailable
+
+        await sut.broadcastTransaction()
+
+        XCTAssertTrue(walletService.broadcastCalls.isEmpty)
+        XCTAssertTrue(sut.uiState.isAuthenticationError)
+        XCTAssertEqual(sut.uiState.errorMessage, DeviceOwnerAuthenticationResult.unavailableMessage)
     }
 }

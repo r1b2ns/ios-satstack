@@ -59,7 +59,15 @@ protocol WalletsViewModelProtocol: ObservableObject {
     func showWalletSettings()
     func updateWalletName(id: UUID, name: String)
     func addWallet(_ wallet: Wallet)
-    func deleteWallet(id: UUID)
+
+    /// Asks the device owner to authenticate, then deletes the wallet and its keys.
+    /// - Returns: `true` when the wallet was deleted.
+    @discardableResult
+    func deleteWallet(id: UUID) async -> Bool
+
+    /// Asks the device owner to authenticate before a seed phrase backup is shown.
+    /// - Returns: `true` when the seed phrase may be displayed.
+    func authorizeSeedBackup() async -> Bool
 
     /// Generates a new BIP-39 wallet via the service. Caller must show the seed
     /// phrase and then call `addWallet(_:)` on confirm.
@@ -155,6 +163,16 @@ struct WalletsUiState {
         get { syncErrorMessage != nil }
         set { if !newValue { syncErrorMessage = nil } }
     }
+
+    /// Non-nil when a protected action was refused because the device owner
+    /// cannot be verified (e.g. no device passcode).
+    var authenticationErrorMessage: String? = nil
+
+    /// Controls whether the authentication-error alert is presented.
+    var isPresentingAuthenticationError: Bool {
+        get { authenticationErrorMessage != nil }
+        set { if !newValue { authenticationErrorMessage = nil } }
+    }
 }
 
 // MARK: - WalletsViewModel
@@ -177,6 +195,9 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     /// Secure key-value storage for sensitive fields (`mnemonicPhrase`, `descriptor`).
     private let keychainStorage: KeyStorable
 
+    /// Verifies the device owner before revealing a seed phrase or deleting a wallet.
+    private let authenticator: DeviceOwnerAuthenticating
+
     /// Combine subscriptions for sync event observation.
     private var cancellables = Set<AnyCancellable>()
 
@@ -185,7 +206,8 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         syncManager: any WalletSyncManagerProtocol = WalletSyncManager(),
         walletLifecycleService: any WalletServiceProtocol = WalletSyncManager.makeWalletService(),
         swiftDataStorage: (any PersistentStorable)? = nil,
-        keychainStorage: KeyStorable = KeychainStorable.shared
+        keychainStorage: KeyStorable = KeychainStorable.shared,
+        authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticator()
     ) {
         self.syncManager = syncManager
         self.walletLifecycleService = walletLifecycleService
@@ -193,6 +215,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         // (which is @MainActor-isolated) is accessed in the correct context.
         self.swiftDataStorage = swiftDataStorage ?? SwiftDataStorable.shared
         self.keychainStorage = keychainStorage
+        self.authenticator = authenticator
         subscribeSyncEvents()
         observeSyncModeChange()
         Task { @MainActor in await self.loadWallets() }
@@ -301,7 +324,14 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         }
     }
 
-    func deleteWallet(id: UUID) {
+    @MainActor
+    @discardableResult
+    func deleteWallet(id: UUID) async -> Bool {
+        guard uiState.wallets.contains(where: { $0.id == id }) else { return false }
+        guard await authenticateDeviceOwner(reason: String(localized: "Authenticate to delete this wallet.")) else {
+            return false
+        }
+
         syncManager.cancelSync(for: id)
 
         uiState.wallets.removeAll { $0.id == id }
@@ -313,6 +343,27 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         Task {
             await removePersistedWallet(id: id)
             await removePersistedTransactions(for: id)
+        }
+        return true
+    }
+
+    @MainActor
+    func authorizeSeedBackup() async -> Bool {
+        await authenticateDeviceOwner(reason: String(localized: "Authenticate to view your seed phrase."))
+    }
+
+    /// Runs device-owner authentication, surfacing an alert when it cannot be performed.
+    @MainActor
+    private func authenticateDeviceOwner(reason: String) async -> Bool {
+        switch await authenticator.authenticate(reason: reason) {
+        case .authenticated:
+            return true
+        case .denied:
+            Log.print.warning("Device owner authentication denied.")
+            return false
+        case .unavailable:
+            uiState.authenticationErrorMessage = DeviceOwnerAuthenticationResult.unavailableMessage
+            return false
         }
     }
 
