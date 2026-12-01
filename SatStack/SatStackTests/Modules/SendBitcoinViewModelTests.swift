@@ -34,13 +34,16 @@ final class SendBitcoinViewModelTests: XCTestCase {
 
     private func makeSUT(
         balanceBTC: Double = 1.0,
+        pendingSats: UInt64? = nil,
         format: BalanceDisplayFormat,
         locale: Locale = Locale(identifier: "en_US")
     ) -> SendBitcoinViewModel {
         let monitorNetwork = MockNetworkManager()
         monitorNetwork.stubbedError = HTTPError.notFound
+        var wallet = Wallet(id: UUID(), name: "Test", theme: .bitcoin, balanceBTC: balanceBTC, mnemonicPhrase: "seed")
+        wallet.pendingSats = pendingSats
         let sut = SendBitcoinViewModel(
-            wallet: Wallet(id: UUID(), name: "Test", theme: .bitcoin, balanceBTC: balanceBTC, mnemonicPhrase: "seed"),
+            wallet: wallet,
             walletService: walletService,
             api: MempoolSpaceAPI(network: MockNetworkManager()),
             monitorAPI: MempoolMonitorAPI(baseURL: URL(string: "https://api.example.com")!, apiKey: "", network: monitorNetwork),
@@ -177,6 +180,33 @@ final class SendBitcoinViewModelTests: XCTestCase {
 
         sut.uiState.amountText = "0.29000001"
         XCTAssertTrue(sut.isAmountExceedsBalance)
+    }
+
+    func test_pendingCoins_areNotAvailableToSend() {
+        // 1 BTC held, of which 0.4 BTC is unconfirmed and received from someone else.
+        let sut = makeSUT(balanceBTC: 1.0, pendingSats: 40_000_000, format: .bitcoin)
+
+        XCTAssertEqual(sut.spendableSats, 60_000_000)
+        XCTAssertEqual(sut.pendingSats, 40_000_000)
+        XCTAssertEqual(sut.formattedBalance, "0.60000000")
+
+        sut.uiState.amountText = "0.6"
+        XCTAssertFalse(sut.isAmountExceedsBalance)
+
+        sut.uiState.amountText = "0.60000001"
+        XCTAssertTrue(sut.isAmountExceedsBalance)
+        XCTAssertFalse(sut.isFormValid)
+    }
+
+    func test_isInsufficientFundsWithFee_checksTheSpendableBalance() {
+        // Medium = 5 sat/vB × 140 vB = 700 sats of estimated fee.
+        let sut = makeSUT(balanceBTC: 0.00002000, pendingSats: 1_000, format: .sats)
+
+        sut.uiState.amountText = "300"
+        XCTAssertFalse(sut.isInsufficientFundsWithFee)
+
+        sut.uiState.amountText = "301"
+        XCTAssertTrue(sut.isInsufficientFundsWithFee)
     }
 
     func test_isInsufficientFundsWithFee_addsEstimatedFeeInSats() {

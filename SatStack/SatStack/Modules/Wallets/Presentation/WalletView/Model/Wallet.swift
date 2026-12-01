@@ -12,12 +12,21 @@ struct Wallet: Identifiable, Codable {
     /// Visual theme that determines the card appearance.
     let theme: WalletTheme
 
-    /// Current balance in BTC. Updated and persisted after each successful sync.
+    /// Current balance in BTC — everything the wallet holds, pending coins included.
+    /// Updated and persisted after each successful sync.
     var balanceBTC: Double
 
     /// `balanceBTC` in satoshis, rounded to the nearest satoshi.
     /// Use this for any arithmetic or comparison instead of scaling the `Double`.
     var balanceSats: UInt64 { BitcoinAmount.sats(fromBitcoin: balanceBTC) }
+
+    /// The part of the balance not spendable yet (`WalletBalance.pendingSats`): unconfirmed
+    /// coins received from others. Updated and persisted with the balance; `nil` until the
+    /// first sync that reports it.
+    var pendingSats: UInt64? = nil
+
+    /// What can be sent now: the balance without its pending part.
+    var spendableSats: UInt64 { balanceSats - min(balanceSats, pendingSats ?? 0) }
 
     /// BIP-39 mnemonic phrase (space-separated words). Nil for watch-only wallets.
     ///
@@ -79,6 +88,6 @@ struct Wallet: Identifiable, Codable {
     /// `mnemonicPhrase` and `descriptor` are intentionally omitted — they live
     /// exclusively in the iOS Keychain, keyed by the wallet's UUID.
     private enum CodingKeys: String, CodingKey {
-        case id, name, theme, balanceBTC, xpubScriptType
+        case id, name, theme, balanceBTC, pendingSats, xpubScriptType
     }
 }

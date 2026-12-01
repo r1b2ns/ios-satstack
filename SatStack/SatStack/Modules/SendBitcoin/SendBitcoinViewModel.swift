@@ -163,8 +163,15 @@ protocol SendBitcoinViewModelProtocol: ObservableObject {
     /// True when all fields are valid and the form can be reviewed.
     var isFormValid: Bool { get }
 
-    /// The wallet's balance formatted as a BTC string.
+    /// The wallet's spendable balance formatted as a BTC string.
     var formattedBalance: String { get }
+
+    /// What can be sent now, in satoshis: confirmed coins and the wallet's own unconfirmed
+    /// change. Unconfirmed coins received from others are not included.
+    var spendableSats: UInt64 { get }
+
+    /// Coins received but not confirmed yet, in satoshis: not spendable until confirmed.
+    var pendingSats: UInt64 { get }
 
     /// True when the address field is non-empty and matches the current network.
     var isAddressValid: Bool { get }
@@ -172,10 +179,10 @@ protocol SendBitcoinViewModelProtocol: ObservableObject {
     /// A hint message shown when the address is invalid, or `nil` when valid/empty.
     var addressValidationHint: String? { get }
 
-    /// True when the entered amount exceeds the wallet's available balance.
+    /// True when the entered amount exceeds the wallet's spendable balance.
     var isAmountExceedsBalance: Bool { get }
 
-    /// True when amount + selected fee exceeds the wallet's available balance.
+    /// True when amount + selected fee exceeds the wallet's spendable balance.
     var isInsufficientFundsWithFee: Bool { get }
 
     /// Builds the composed transaction (without signing it) so the review screen can show
@@ -345,19 +352,23 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         }
     }
 
-    /// True when the entered amount exceeds the wallet's available balance.
+    var spendableSats: UInt64 { wallet.spendableSats }
+
+    var pendingSats: UInt64 { wallet.pendingSats ?? 0 }
+
+    /// True when the entered amount exceeds the wallet's spendable balance.
     var isAmountExceedsBalance: Bool {
         guard let amountSats, amountSats > 0 else { return false }
-        return amountSats > wallet.balanceSats
+        return amountSats > spendableSats
     }
 
-    /// True when amount + selected fee exceeds the wallet's available balance.
+    /// True when amount + selected fee exceeds the wallet's spendable balance.
     var isInsufficientFundsWithFee: Bool {
         guard let amountSats, amountSats > 0 else { return false }
         guard !isAmountExceedsBalance else { return false } // Already caught by amount check
         guard let selectedFee = uiState.selectedFee,
               let feeSats = estimatedFeeSats(for: selectedFee) else { return false }
-        return amountSats + UInt64(feeSats) > wallet.balanceSats
+        return amountSats + UInt64(feeSats) > spendableSats
     }
 
     // MARK: - Form validation
@@ -375,9 +386,9 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         return hasAddress && hasAmount && hasFee && hasFees && addressOk && amountOk && fundsOk
     }
 
-    /// The wallet's balance formatted in BTC.
+    /// The wallet's spendable balance formatted in BTC.
     var formattedBalance: String {
-        String(format: "%.8f", wallet.balanceBTC)
+        String(format: "%.8f", BitcoinAmount.bitcoin(fromSats: spendableSats))
     }
 
     // MARK: - Prepare (review)

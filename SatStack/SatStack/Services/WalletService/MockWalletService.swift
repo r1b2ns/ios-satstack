@@ -106,10 +106,10 @@ struct MockWalletService: WalletServiceProtocol {
 
     // MARK: - fetchWalletBalance
 
-    /// Returns a deterministic fixture balance in satoshis (0.021 BTC), simulating progress ticks.
-    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> UInt64 {
+    /// Returns a deterministic fixture balance (0.021 BTC, all spendable), simulating progress ticks.
+    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> WalletBalance {
         try await simulateProgressTicks(onProgress: onProgress)
-        return 2_100_000 // 0.021 BTC in satoshis
+        return Self.fixtureBalance
     }
 
     // MARK: - fetchWalletTransactions
@@ -124,17 +124,17 @@ struct MockWalletService: WalletServiceProtocol {
     // MARK: - syncWallet
 
     /// Returns fixture balance and transactions in a single call, simulating progress ticks.
-    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await simulateProgressTicks(onProgress: onProgress)
-        return (balance: 2_100_000, transactions: WalletTransaction.mocked)
+        return (balance: Self.fixtureBalance, transactions: WalletTransaction.mocked)
     }
 
     // MARK: - fullScanWallet
 
     /// Simulates a full scan returning fixture balance and transactions.
-    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await simulateProgressTicks(onProgress: onProgress)
-        return (balance: 2_100_000, transactions: WalletTransaction.mocked)
+        return (balance: Self.fixtureBalance, transactions: WalletTransaction.mocked)
     }
 
     // MARK: - getReceiveAddress
@@ -215,6 +215,9 @@ private extension MockWalletService {
             onProgress(Double(step) / Double(steps))
         }
     }
+
+    /// Fixture balance: 0.021 BTC, all spendable.
+    static let fixtureBalance = WalletBalance(spendableSats: 2_100_000, pendingSats: 0)
 
     /// Deterministic 12-word BIP-39 fixture phrase — **never use in production**.
     static let mockSeedPhrase: [String] = [

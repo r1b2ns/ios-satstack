@@ -6,7 +6,8 @@ import SwiftUI
 /// and the wallet name with BTC balance at the bottom.
 ///
 /// The balance is **always visible** — when no live balance is available
-/// the card falls back to the last persisted `wallet.balanceBTC`.
+/// the card falls back to the last persisted `wallet.balanceBTC`. Coins received but not
+/// confirmed yet (`wallet.pendingSats`) are part of it and shown again below as pending.
 /// The top-right badge shows a circular progress indicator during sync
 /// (determinate with percentage for incremental, indeterminate spinner
 /// for full scans).
@@ -174,6 +175,23 @@ struct WalletCardView: View {
                 .fontWeight(.medium)
                 .foregroundStyle(.white.opacity(0.8))
             buildBalanceRow()
+            buildPendingRow()
+        }
+    }
+
+    /// Unconfirmed incoming coins: part of the balance, but not spendable yet.
+    @ViewBuilder
+    private func buildPendingRow() -> some View {
+        if let pending = wallet.pendingSats, pending > 0 {
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text("Pending")
+                BalanceDisplayFormatView(sats: pending)
+            }
+            .font(.caption)
+            .foregroundStyle(.white.opacity(0.8))
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
         }
     }
 

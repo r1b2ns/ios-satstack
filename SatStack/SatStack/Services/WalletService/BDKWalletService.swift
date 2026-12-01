@@ -150,9 +150,9 @@ struct BDKWalletService: WalletServiceProtocol {
 
     // MARK: - fetchWalletBalance
 
-    /// Synchronises the wallet (full scan or incremental) and returns the total balance in satoshis.
+    /// Synchronises the wallet (full scan or incremental) and returns its balance.
     /// Address wallets use the mempool.space REST API instead of BDK sync.
-    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> UInt64 {
+    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> WalletBalance {
         if wallet.isAddressWallet, let address = wallet.descriptor {
             let result = try await Self.syncAddressWallet(address: address)
             return result.balance
@@ -160,7 +160,7 @@ struct BDKWalletService: WalletServiceProtocol {
         return try await walletQueue.run(walletId: wallet.id) { operation in
             let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
             try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, operation: operation, onProgress: onProgress)
-            return bdkWallet.balance().total.toSat()
+            return Self.walletBalance(of: bdkWallet)
         }
     }
 
@@ -188,14 +188,14 @@ struct BDKWalletService: WalletServiceProtocol {
     /// happens when `fetchWalletBalance` and `fetchWalletTransactions` are called
     /// independently.
     /// Address wallets use the mempool.space REST API instead of BDK sync.
-    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         if wallet.isAddressWallet, let address = wallet.descriptor {
             return try await Self.syncAddressWallet(address: address)
         }
         return try await walletQueue.run(walletId: wallet.id) { operation in
             let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
             try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, operation: operation, onProgress: onProgress)
-            let balance = bdkWallet.balance().total.toSat()
+            let balance = Self.walletBalance(of: bdkWallet)
             let transactions = Self.extractTransactions(from: bdkWallet)
             return (balance, transactions)
         }
@@ -207,7 +207,7 @@ struct BDKWalletService: WalletServiceProtocol {
     /// on success. The flag is reset first, so if the scan fails the next sync scans
     /// fully again.
     /// Address wallets simply re-fetch from the mempool.space API.
-    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         if wallet.isAddressWallet, let address = wallet.descriptor {
             return try await Self.syncAddressWallet(address: address)
         }
@@ -217,7 +217,7 @@ struct BDKWalletService: WalletServiceProtocol {
             Log.print.info("[BDK] Starting forced full scan for wallet \(wallet.id.uuidString)")
             try performFullScan(bdkWallet, persister: persister, walletId: wallet.id, operation: operation, onProgress: onProgress)
             Self.markFullScanCompleted(for: wallet.id)
-            let balance = bdkWallet.balance().total.toSat()
+            let balance = Self.walletBalance(of: bdkWallet)
             let transactions = Self.extractTransactions(from: bdkWallet)
             return (balance, transactions)
         }
@@ -276,9 +276,17 @@ struct BDKWalletService: WalletServiceProtocol {
             psbt = try TxBuilder()
                 .addRecipient(script: recipientAddress.scriptPubkey(), amount: Amount.fromSat(satoshi: amountSats))
                 .feeRate(feeRate: rate)
+                .unspendable(unspendable: Self.untrustedPendingOutpoints(of: bdkWallet))
                 .finish(wallet: bdkWallet)
         } catch CreateTxError.InsufficientFunds(let needed, let available) {
             throw WalletServiceError.insufficientFunds(neededSats: needed, availableSats: available)
+        } catch CreateTxError.CoinSelection(let message) {
+            // Coin selection reports a shortfall only as text — e.g. when every coin is
+            // pending and excluded above.
+            guard let shortfall = Self.insufficientFunds(fromCoinSelectionMessage: message) else {
+                throw CreateTxError.CoinSelection(errorMessage: message)
+            }
+            throw WalletServiceError.insufficientFunds(neededSats: shortfall.needed, availableSats: shortfall.available)
         } catch CreateTxError.OutputBelowDustLimit(_) {
             throw WalletServiceError.amountBelowDustLimit
         }
@@ -733,6 +741,44 @@ extension BDKWalletService {
         return (bdkWallet, persister, true)
     }
 
+    // MARK: - Balance
+
+    /// The wallet's balance split as `WalletBalance`: BDK's trusted spendable amount, and
+    /// everything else it holds (untrusted pending and immature coins) as pending.
+    static func walletBalance(of bdkWallet: BitcoinDevKit.Wallet) -> WalletBalance {
+        let balance = bdkWallet.balance()
+        let spendable = balance.trustedSpendable.toSat()
+        let total = balance.total.toSat()
+        return WalletBalance(spendableSats: spendable, pendingSats: total - min(total, spendable))
+    }
+
+    /// Unspent outputs that are not part of the spendable balance: unconfirmed outputs on
+    /// the receive keychain, i.e. paid by someone else. The sender could still replace that
+    /// transaction, which would invalidate a transaction spending them. Unconfirmed change
+    /// (internal keychain) comes from the wallet's own transactions and stays spendable —
+    /// the same rule as BDK's `trustedSpendable`.
+    static func untrustedPendingOutpoints(of bdkWallet: BitcoinDevKit.Wallet) -> [OutPoint] {
+        bdkWallet.listUnspent()
+            .filter { output in
+                guard case .unconfirmed = output.chainPosition else { return false }
+                return output.keychain == .external
+            }
+            .map(\.outpoint)
+    }
+
+    /// Reads BDK's coin selection shortfall message
+    /// (`"Insufficient funds: 0 BTC available of 0.00010042 BTC needed"`), or `nil` for any
+    /// other coin selection error.
+    static func insufficientFunds(fromCoinSelectionMessage message: String) -> (needed: UInt64, available: UInt64)? {
+        let posix = Locale(identifier: "en_US_POSIX")
+        guard let match = message.firstMatch(of: #/Insufficient funds: ([0-9.]+) BTC available of ([0-9.]+) BTC needed/#),
+              let available = BitcoinAmount.parseBitcoin(String(match.1), locale: posix),
+              let needed = BitcoinAmount.parseBitcoin(String(match.2), locale: posix) else {
+            return nil
+        }
+        return (needed, available)
+    }
+
     // MARK: - Broadcast checks
 
     /// Throws `WalletServiceError.staleTransaction` unless `tx` still pays the reviewed
@@ -824,12 +870,13 @@ extension BDKWalletService {
     /// the mempool.space REST API instead of BDK sync.
     ///
     /// The balance is derived from the address stats (funded − spent for both
-    /// confirmed and mempool UTXOs). Transactions are mapped from the API
-    /// response into the app's `WalletTransaction` model.
+    /// confirmed and mempool UTXOs): unconfirmed outgoing payments already reduce the
+    /// spendable part, unconfirmed incoming ones are pending. Transactions are mapped
+    /// from the API response into the app's `WalletTransaction` model.
     static func syncAddressWallet(
         address: String,
         api: MempoolSpaceAPIProtocol = MempoolSpaceAPI.shared
-    ) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    ) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         async let infoTask = api.fetchAddressInfo(address: address)
         async let txsTask = api.fetchAddressTransactions(address: address)
 
@@ -839,7 +886,10 @@ extension BDKWalletService {
         // Balance = total funded − total spent (chain + mempool).
         let chainBalance = info.chainStats.fundedTxoSum - info.chainStats.spentTxoSum
         let mempoolBalance = info.mempoolStats.fundedTxoSum - info.mempoolStats.spentTxoSum
-        let totalSats = UInt64(max(0, chainBalance + mempoolBalance))
+        let balance = WalletBalance(
+            spendableSats: UInt64(max(0, chainBalance + min(0, mempoolBalance))),
+            pendingSats: UInt64(max(0, mempoolBalance))
+        )
 
         // Map API transactions to the app's WalletTransaction model.
         let transactions: [WalletTransaction] = apiTxs.map { tx in
@@ -872,8 +922,8 @@ extension BDKWalletService {
         }
         .sorted { $0.date > $1.date }
 
-        Log.print.info("[Mempool API] Address \(address): balance = \(totalSats) sats, \(transactions.count) txs")
-        return (totalSats, transactions)
+        Log.print.info("[Mempool API] Address \(address): balance = \(balance.totalSats) sats (\(balance.pendingSats) pending), \(transactions.count) txs")
+        return (balance, transactions)
     }
 
     // MARK: - Full-scan state (UserDefaults)

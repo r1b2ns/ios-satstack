@@ -285,10 +285,20 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text("Available:")
-                BalanceDisplayFormatView(sats: viewModel.wallet.balanceSats)
+                BalanceDisplayFormatView(sats: viewModel.spendableSats)
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
+
+            if viewModel.pendingSats > 0 {
+                HStack(spacing: 4) {
+                    Text("Pending:")
+                    BalanceDisplayFormatView(sats: viewModel.pendingSats)
+                    Text("(spendable once confirmed)")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
 
             if viewModel.isAmountExceedsBalance {
                 Label("Amount exceeds available balance", systemImage: "exclamationmark.triangle.fill")

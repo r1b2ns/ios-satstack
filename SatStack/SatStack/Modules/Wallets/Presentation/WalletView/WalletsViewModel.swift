@@ -193,12 +193,13 @@ struct WalletsUiState {
     /// Transactions for the selected wallet — empty until the sync completes.
     var transactions: [WalletTransaction] = []
 
-    /// Live balance for the currently selected wallet in satoshis.
+    /// Live balance for the currently selected wallet in satoshis, pending coins included.
     /// `nil` means the balance has not been fetched yet (loading state).
     var selectedWalletBalanceSats: UInt64? = nil
 
-    /// Per-wallet balances in satoshis, populated by the background sync
-    /// and by detail-view syncs.
+    /// Per-wallet balances in satoshis — everything each wallet holds, pending coins
+    /// included — populated by the background sync and by detail-view syncs. The pending
+    /// part is in each wallet's `pendingSats`.
     var walletBalances: [UUID: UInt64] = [:]
 
     /// Per-wallet sync lifecycle state. Updated by both background sync
@@ -749,34 +750,31 @@ private extension WalletsViewModel {
             guard uiState.wallets.contains(where: { $0.id == walletId }) else { return }
             uiState.walletSyncStates[walletId] = state
 
-        case .balanceUpdated(let walletId, let balanceSats):
+        case .balanceUpdated(let walletId, let balance):
             guard uiState.wallets.contains(where: { $0.id == walletId }) else { return }
-            uiState.walletBalances[walletId] = balanceSats
+            uiState.walletBalances[walletId] = balance.totalSats
 
             if let index = uiState.wallets.firstIndex(where: { $0.id == walletId }) {
-                let btc = Double(balanceSats) / 100_000_000.0
-                uiState.wallets[index].balanceBTC = btc
-                Task { await self.persistWalletRecord(self.uiState.wallets[index]) }
+                applyBalance(balance, toWalletAt: index)
             }
 
             if uiState.selectedWalletId == walletId {
-                uiState.selectedWalletBalanceSats = balanceSats
+                uiState.selectedWalletBalanceSats = balance.totalSats
             }
 
             uiState.totalWalletBalanceBTC  = uiState.walletBalances.values
                 .reduce(0.0) { $0 + Double($1) / 100_000_000.0 }
             uiState.totalWalletBalanceSats = uiState.walletBalances.values.reduce(0, +)
 
-        case .selectedWalletSynced(let walletId, let balanceSats, let transactions):
+        case .selectedWalletSynced(let walletId, let balance, let transactions):
             guard uiState.wallets.contains(where: { $0.id == walletId }) else { return }
-            uiState.selectedWalletBalanceSats = balanceSats
-            uiState.walletBalances[walletId] = balanceSats
+            uiState.selectedWalletBalanceSats = balance.totalSats
+            uiState.walletBalances[walletId] = balance.totalSats
             uiState.transactions = transactions
             uiState.isLoadingTransactions = false
 
             if let index = uiState.wallets.firstIndex(where: { $0.id == walletId }) {
-                uiState.wallets[index].balanceBTC = Double(balanceSats) / 100_000_000.0
-                Task { await self.persistWalletRecord(self.uiState.wallets[index]) }
+                applyBalance(balance, toWalletAt: index)
             }
             Task { await self.persistTransactions(transactions, for: walletId) }
 
@@ -808,6 +806,15 @@ private extension WalletsViewModel {
                 uiState.isLoadingTransactions = false
             }
         }
+    }
+
+    /// Stores a synced balance in the wallet record — total and pending part — and persists it.
+    @MainActor
+    func applyBalance(_ balance: WalletBalance, toWalletAt index: Int) {
+        uiState.wallets[index].balanceBTC = BitcoinAmount.bitcoin(fromSats: balance.totalSats)
+        uiState.wallets[index].pendingSats = balance.pendingSats
+        let wallet = uiState.wallets[index]
+        Task { await self.persistWalletRecord(wallet) }
     }
 }
 

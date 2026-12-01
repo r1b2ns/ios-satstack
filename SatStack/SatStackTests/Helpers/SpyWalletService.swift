@@ -67,7 +67,7 @@ final class SpyWalletService: WalletServiceProtocol {
         return try await mock.importWallet(from: source)
     }
 
-    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> UInt64 {
+    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> WalletBalance {
         try await mock.fetchWalletBalance(for: wallet, onProgress: onProgress)
     }
 
@@ -75,11 +75,11 @@ final class SpyWalletService: WalletServiceProtocol {
         try await mock.fetchWalletTransactions(for: wallet)
     }
 
-    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await mock.syncWallet(wallet, onProgress: onProgress)
     }
 
-    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await mock.fullScanWallet(wallet, onProgress: onProgress)
     }
 

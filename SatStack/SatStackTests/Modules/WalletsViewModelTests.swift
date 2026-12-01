@@ -10,16 +10,19 @@ final class WalletsViewModelTests: XCTestCase {
 
     private var storage: InMemoryPersistentStorage!
     private var authenticator: StubDeviceOwnerAuthenticator!
+    private var syncManager: StubWalletSyncManager!
 
     override func setUp() {
         super.setUp()
         storage = InMemoryPersistentStorage()
         authenticator = StubDeviceOwnerAuthenticator(result: .authenticated)
+        syncManager = StubWalletSyncManager()
     }
 
     override func tearDown() {
         storage = nil
         authenticator = nil
+        syncManager = nil
         super.tearDown()
     }
 
@@ -36,7 +39,7 @@ final class WalletsViewModelTests: XCTestCase {
     /// Builds the view model, lets its initial (empty) load finish, then injects `wallet`.
     private func makeSUT() async throws -> WalletsViewModel {
         let sut = WalletsViewModel(
-            syncManager: StubWalletSyncManager(),
+            syncManager: syncManager,
             walletLifecycleService: MockWalletService(),
             swiftDataStorage: storage,
             keychainStorage: InMemorySecretStorage(),
@@ -156,5 +159,44 @@ final class WalletsViewModelTests: XCTestCase {
         XCTAssertFalse(deniedAuthorization)
 
         XCTAssertEqual(authenticator.reasons.count, 2)
+    }
+
+    // MARK: - Balance events
+
+    /// Publishes a sync event and lets the view model handle it on the main actor.
+    private func publish(_ event: WalletSyncEvent) async throws {
+        syncManager.send(event)
+        try await Task.sleep(nanoseconds: 50_000_000)
+    }
+
+    func test_balanceUpdated_storesTotalAndPendingPart() async throws {
+        let sut = try await makeSUT()
+
+        try await publish(.balanceUpdated(walletId: wallet.id, balance: WalletBalance(spendableSats: 60_000, pendingSats: 40_000)))
+
+        XCTAssertEqual(sut.uiState.walletBalances[wallet.id], 100_000)
+        XCTAssertEqual(sut.uiState.wallets.first?.balanceSats, 100_000)
+        XCTAssertEqual(sut.uiState.wallets.first?.pendingSats, 40_000)
+        XCTAssertEqual(sut.uiState.wallets.first?.spendableSats, 60_000)
+        let stored = try await storage.fetch(Wallet.self, id: wallet.id.uuidString)
+        XCTAssertEqual(stored?.pendingSats, 40_000)
+    }
+
+    func test_requiresSeedBackupConfirmation_onlyPendingFunds_isRequired() async throws {
+        let sut = try await makeSUT()
+        try await publish(.syncStateChanged(walletId: wallet.id, state: .synced))
+
+        try await publish(.balanceUpdated(walletId: wallet.id, balance: WalletBalance(spendableSats: 0, pendingSats: 5_000)))
+
+        XCTAssertTrue(sut.requiresSeedBackupConfirmation(toDelete: wallet.id))
+    }
+
+    func test_walletRecordSavedBeforePendingExisted_decodesWithoutIt() throws {
+        let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Savings","theme":"bitcoin","balanceBTC":0.5}"#
+
+        let decoded = try JSONDecoder().decode(Wallet.self, from: Data(json.utf8))
+
+        XCTAssertNil(decoded.pendingSats)
+        XCTAssertEqual(decoded.spendableSats, 50_000_000)
     }
 }

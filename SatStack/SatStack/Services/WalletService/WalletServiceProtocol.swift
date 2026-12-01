@@ -129,6 +129,24 @@ struct WalletCreationResult {
     let backup: WalletBackup
 }
 
+// MARK: - WalletBalance
+
+/// A wallet's balance, split by whether it can be spent now.
+struct WalletBalance: Equatable {
+
+    /// Confirmed coins plus unconfirmed change of the wallet's own transactions (BDK's
+    /// `trustedSpendable`): what can be sent now without relying on a transaction someone
+    /// else could still replace.
+    var spendableSats: UInt64
+
+    /// Unconfirmed coins received from others, plus immature coinbase outputs: part of
+    /// the wallet, but not spendable until confirmed.
+    var pendingSats: UInt64
+
+    /// Everything the wallet holds.
+    var totalSats: UInt64 { spendableSats + pendingSats }
+}
+
 // MARK: - PreparedTransaction
 
 /// A transaction that has been built — coins selected, change and fee computed — but
@@ -263,14 +281,14 @@ protocol WalletServiceProtocol {
     /// - Returns: The imported `Wallet` record, ready for use.
     func importWallet(from source: WalletImportSource) async throws -> Wallet
 
-    /// Synchronises the wallet with the blockchain and returns the current balance in satoshis.
+    /// Synchronises the wallet with the blockchain and returns the current balance.
     ///
     /// - Parameters:
     ///   - wallet: The wallet to synchronise and query.
     ///   - onProgress: Called periodically with sync progress. `nil` means indeterminate
     ///     (full scan), `0.0–1.0` means determinate (incremental sync).
-    /// - Returns: Total balance in satoshis.
-    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> UInt64
+    /// - Returns: The balance, split into spendable and pending.
+    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> WalletBalance
 
     /// Fetches the on-chain transaction history for the given wallet.
     ///
@@ -289,15 +307,15 @@ protocol WalletServiceProtocol {
     ///   - wallet: The wallet to synchronise.
     ///   - onProgress: Called periodically with sync progress. `nil` means indeterminate
     ///     (full scan), `0.0–1.0` means determinate (incremental sync).
-    /// - Returns: A tuple with the total balance in satoshis and the transaction list (newest first).
-    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction])
+    /// - Returns: A tuple with the balance and the transaction list (newest first).
+    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction])
 
-    /// Synchronises the wallet with the blockchain and returns the current balance in satoshis.
+    /// Synchronises the wallet with the blockchain and returns the current balance.
     /// Convenience overload without progress reporting.
-    func fetchWalletBalance(for wallet: Wallet) async throws -> UInt64
+    func fetchWalletBalance(for wallet: Wallet) async throws -> WalletBalance
 
     /// Synchronises the wallet once without progress reporting.
-    func syncWallet(_ wallet: Wallet) async throws -> (balance: UInt64, transactions: [WalletTransaction])
+    func syncWallet(_ wallet: Wallet) async throws -> (balance: WalletBalance, transactions: [WalletTransaction])
 
     /// Forces a full scan of the wallet regardless of prior sync history.
     ///
@@ -308,11 +326,11 @@ protocol WalletServiceProtocol {
     /// - Parameters:
     ///   - wallet: The wallet to fully re-scan.
     ///   - onProgress: Called periodically with sync progress. `nil` means indeterminate.
-    /// - Returns: A tuple with the total balance in satoshis and the transaction list (newest first).
-    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction])
+    /// - Returns: A tuple with the balance and the transaction list (newest first).
+    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction])
 
     /// Forces a full scan of the wallet without progress reporting.
-    func fullScanWallet(_ wallet: Wallet) async throws -> (balance: UInt64, transactions: [WalletTransaction])
+    func fullScanWallet(_ wallet: Wallet) async throws -> (balance: WalletBalance, transactions: [WalletTransaction])
 
     /// Returns the next unused receive address on the external keychain.
     ///
@@ -331,7 +349,8 @@ protocol WalletServiceProtocol {
     /// `signAndBroadcast(_:from:)`. Nothing is persisted, so abandoning it has no effect.
     ///
     /// Only wallets with signing capability (i.e. those created from a seed phrase)
-    /// can send. Watch-only wallets will fail.
+    /// can send. Watch-only wallets will fail. Only spendable coins are used (see
+    /// `WalletBalance.spendableSats`): unconfirmed coins received from others are not.
     ///
     /// - Parameters:
     ///   - wallet: The wallet to send from (must have a mnemonic phrase).
@@ -376,15 +395,15 @@ protocol WalletServiceProtocol {
 
 extension WalletServiceProtocol {
 
-    func fetchWalletBalance(for wallet: Wallet) async throws -> UInt64 {
+    func fetchWalletBalance(for wallet: Wallet) async throws -> WalletBalance {
         try await fetchWalletBalance(for: wallet, onProgress: { _ in })
     }
 
-    func syncWallet(_ wallet: Wallet) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func syncWallet(_ wallet: Wallet) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await syncWallet(wallet, onProgress: { _ in })
     }
 
-    func fullScanWallet(_ wallet: Wallet) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func fullScanWallet(_ wallet: Wallet) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         try await fullScanWallet(wallet, onProgress: { _ in })
     }
 }

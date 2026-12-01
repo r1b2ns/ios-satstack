@@ -14,10 +14,10 @@ enum WalletSyncEvent {
     case syncStateChanged(walletId: UUID, state: WalletSyncState)
 
     /// A batch or individual sync completed with a new balance.
-    case balanceUpdated(walletId: UUID, balanceSats: UInt64)
+    case balanceUpdated(walletId: UUID, balance: WalletBalance)
 
     /// A detail-view sync completed with both balance and transactions.
-    case selectedWalletSynced(walletId: UUID, balanceSats: UInt64, transactions: [WalletTransaction])
+    case selectedWalletSynced(walletId: UUID, balance: WalletBalance, transactions: [WalletTransaction])
 
     /// The wallet was recently synced and the cooldown is still active.
     case cooldownActive(walletId: UUID)
@@ -311,13 +311,13 @@ final class WalletSyncManager: WalletSyncManagerProtocol {
 
                 self.eventSubject.send(.syncStateChanged(walletId: walletId, state: .synced))
                 if deliversToDetailView {
-                    self.eventSubject.send(.selectedWalletSynced(walletId: walletId, balanceSats: result.balance, transactions: result.transactions))
+                    self.eventSubject.send(.selectedWalletSynced(walletId: walletId, balance: result.balance, transactions: result.transactions))
                 } else {
-                    self.eventSubject.send(.balanceUpdated(walletId: walletId, balanceSats: result.balance))
+                    self.eventSubject.send(.balanceUpdated(walletId: walletId, balance: result.balance))
                     self.eventSubject.send(.transactionsUpdated(walletId: walletId, transactions: result.transactions))
                 }
                 self.lastSyncDates[walletId] = Date()
-                Log.print.info("[BDK] \(label) completed for wallet '\(wallet.name)' — balance: \(result.balance) sats, \(result.transactions.count) txs")
+                Log.print.info("[BDK] \(label) completed for wallet '\(wallet.name)' — balance: \(result.balance.totalSats) sats (\(result.balance.pendingSats) pending), \(result.transactions.count) txs")
             } catch {
                 guard let self, !Task.isCancelled else { return }
 

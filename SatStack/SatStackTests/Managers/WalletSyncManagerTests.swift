@@ -211,6 +211,9 @@ final class GatedWalletService: WalletServiceProtocol, @unchecked Sendable {
     private var lateProgressSent = false
     private let mock = MockWalletService()
 
+    /// Returned by every sync.
+    static let balance = WalletBalance(spendableSats: 1_000, pendingSats: 0)
+
     /// Reported by `syncWallet` as soon as it starts, before waiting for `release()`.
     var progressDuringSync: Double?
 
@@ -244,16 +247,16 @@ final class GatedWalletService: WalletServiceProtocol, @unchecked Sendable {
         try await mock.importWallet(from: source)
     }
 
-    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> UInt64 {
+    func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> WalletBalance {
         await waitForRelease()
-        return 1_000
+        return Self.balance
     }
 
     func fetchWalletTransactions(for wallet: Wallet) async throws -> [WalletTransaction] {
         []
     }
 
-    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func syncWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         if let progressDuringSync {
             onProgress(progressDuringSync)
         }
@@ -265,12 +268,12 @@ final class GatedWalletService: WalletServiceProtocol, @unchecked Sendable {
                 lock.withLock { lateProgressSent = true }
             }
         }
-        return (1_000, [])
+        return (Self.balance, [])
     }
 
-    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: UInt64, transactions: [WalletTransaction]) {
+    func fullScanWallet(_ wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> (balance: WalletBalance, transactions: [WalletTransaction]) {
         await waitForRelease()
-        return (1_000, [])
+        return (Self.balance, [])
     }
 
     func getReceiveAddress(for wallet: Wallet) async throws -> String {

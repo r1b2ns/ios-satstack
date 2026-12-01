@@ -20,12 +20,17 @@ final class StubDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
     }
 }
 
-/// `WalletSyncManagerProtocol` stub that never syncs.
+/// `WalletSyncManagerProtocol` stub that never syncs; `send(_:)` publishes an event.
 final class StubWalletSyncManager: WalletSyncManagerProtocol {
 
     private let subject = PassthroughSubject<WalletSyncEvent, Never>()
 
     var syncEvents: AnyPublisher<WalletSyncEvent, Never> { subject.eraseToAnyPublisher() }
+
+    /// Publishes `event` as if a sync produced it.
+    func send(_ event: WalletSyncEvent) {
+        subject.send(event)
+    }
 
     func syncAllWallets(_ wallets: [Wallet]) async {}
     func syncNewWallet(_ wallet: Wallet) {}
