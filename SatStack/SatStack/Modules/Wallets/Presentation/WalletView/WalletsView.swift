@@ -96,7 +96,6 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                         }
                     }
                 }
-                .navigationDestinations()
                 .alert("Rename Wallet", isPresented: $viewModel.uiState.isPresentingRenameAlert) {
                     TextField("Wallet name", text: $viewModel.uiState.renameText)
                     Button("Save") {
@@ -486,17 +485,6 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 }
                 .accessibilityLabel("Add Wallet")
             }
-        }
-    }
-}
-
-// MARK: - Navigation destinations
-
-private extension View {
-    @ViewBuilder
-    func navigationDestinations() -> some View {
-        self.navigationDestination(for: WalletsRoute.self) { _ in
-            EmptyView()
         }
     }
 }

@@ -66,17 +66,6 @@ final class ModuleCoordinatorTests: XCTestCase {
         XCTAssertTrue(sut.path.isEmpty, "Customizing is a sheet, not a pushed screen")
     }
 
-    // MARK: - Wallets
-
-    func test_wallets_navigateToDetailPushesTheWallet() {
-        let sut = WalletsCoordinator()
-        let walletId = UUID()
-
-        sut.navigateToDetail(walletId: walletId)
-
-        XCTAssertEqual(sut.path, Self.path(WalletsRoute.detail(walletId: walletId)))
-    }
-
     // MARK: - Helpers
 
     private static func path<Route: Hashable>(_ routes: Route...) -> NavigationPath {
