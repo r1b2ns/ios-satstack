@@ -116,12 +116,20 @@ struct BDKWalletService: WalletServiceProtocol {
             Self.markFullScanCompleted(for: walletId)
             return Wallet(id: walletId, name: "Watch-only", theme: .watchOnly, balanceBTC: 0.0, descriptor: address)
 
-        case .xpub(let key):
+        case .xpub(let key, let requestedScriptType):
             let validPrefixes = ["xpub", "ypub", "zpub", "tpub", "upub", "vpub"]
             guard validPrefixes.contains(where: { key.hasPrefix($0) }) else {
                 throw WalletServiceError.invalidImportSource("'\(key.prefix(8))…' is not a recognised extended public key prefix.")
             }
-            return Wallet(id: UUID(), name: "Watch-only", theme: .watchOnly, balanceBTC: 0.0, descriptor: key)
+            let scriptType = XpubScriptType.implied(byKey: key) ?? requestedScriptType
+            return Wallet(
+                id: UUID(),
+                name: "Watch-only",
+                theme: .watchOnly,
+                balanceBTC: 0.0,
+                descriptor: key,
+                xpubScriptType: scriptType
+            )
 
         case .privateKey:
             throw WalletServiceError.invalidImportSource("Private key import is not yet supported.")
@@ -465,27 +473,24 @@ extension BDKWalletService {
     /// (`xpub` for mainnet, `tpub` for testnet/signet), so SLIP-0132 keys
     /// are converted to the standard form first.
     ///
-    /// The descriptor type is selected based on the **original** prefix:
+    /// The script comes from `XpubScriptType.resolved(forKey:chosen:)`:
     /// - `zpub` / `vpub` → `wpkh()` — BIP-84 (native segwit)
     /// - `ypub` / `upub` → `sh(wpkh())` — BIP-49 (nested segwit)
-    /// - `xpub` / `tpub` → `pkh()` — BIP-44 (legacy)
+    /// - `xpub` / `tpub` → the type chosen at import: `wpkh()`, `sh(wpkh())`, `tr()` or
+    ///   `pkh()`. Wallets imported before the choice existed stay `pkh()` — BIP-44 (legacy).
     func loadXpubWallet(for wallet: Wallet, xpub: String) throws -> (BitcoinDevKit.Wallet, Persister) {
         // Convert SLIP-0132 encoding to standard BIP-32 xpub/tpub for BDK compatibility.
         let standardKey = Self.convertToStandardKey(xpub)
+        let scriptType = XpubScriptType.resolved(forKey: xpub, chosen: wallet.xpubScriptType)
 
-        let externalDescriptor: Descriptor
-        let internalDescriptor: Descriptor
-
-        if xpub.hasPrefix("zpub") || xpub.hasPrefix("vpub") {
-            externalDescriptor = try Descriptor(descriptor: "wpkh(\(standardKey)/0/*)", network: BDKNetworkConfig.network)
-            internalDescriptor = try Descriptor(descriptor: "wpkh(\(standardKey)/1/*)", network: BDKNetworkConfig.network)
-        } else if xpub.hasPrefix("ypub") || xpub.hasPrefix("upub") {
-            externalDescriptor = try Descriptor(descriptor: "sh(wpkh(\(standardKey)/0/*))", network: BDKNetworkConfig.network)
-            internalDescriptor = try Descriptor(descriptor: "sh(wpkh(\(standardKey)/1/*))", network: BDKNetworkConfig.network)
-        } else {
-            externalDescriptor = try Descriptor(descriptor: "pkh(\(standardKey)/0/*)", network: BDKNetworkConfig.network)
-            internalDescriptor = try Descriptor(descriptor: "pkh(\(standardKey)/1/*)", network: BDKNetworkConfig.network)
-        }
+        let externalDescriptor = try Descriptor(
+            descriptor: scriptType.descriptor(forStandardKey: standardKey, branch: 0),
+            network: BDKNetworkConfig.network
+        )
+        let internalDescriptor = try Descriptor(
+            descriptor: scriptType.descriptor(forStandardKey: standardKey, branch: 1),
+            network: BDKNetworkConfig.network
+        )
 
         return try loadOrCreateDualDescriptorWallet(
             walletId: wallet.id,

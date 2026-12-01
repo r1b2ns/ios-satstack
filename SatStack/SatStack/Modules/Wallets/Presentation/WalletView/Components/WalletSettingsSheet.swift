@@ -96,6 +96,8 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                 }
             }
             
+            buildAddressTypeSection()
+
             Section {
                 buildOptionRow(
                     icon: "trash.fill",
@@ -113,6 +115,23 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
             }
         }
         .listStyle(.insetGrouped)
+    }
+
+    /// For watch-only extended public keys: which addresses are tracked.
+    @ViewBuilder
+    private func buildAddressTypeSection() -> some View {
+        if wallet.mnemonicPhrase == nil, !wallet.isAddressWallet, let key = wallet.descriptor {
+            Section {
+                LabeledContent(
+                    "Address Type",
+                    value: XpubScriptType.resolved(forKey: key, chosen: wallet.xpubScriptType).title
+                )
+            } footer: {
+                if wallet.xpubScriptType == nil, XpubScriptType.requiresChoice(forKey: key) {
+                    Text("This xpub was imported before its address type could be chosen, so it keeps using Legacy addresses. If your wallet uses another type, import the xpub again and choose it.")
+                }
+            }
+        }
     }
 
     private func buildOptionRow(

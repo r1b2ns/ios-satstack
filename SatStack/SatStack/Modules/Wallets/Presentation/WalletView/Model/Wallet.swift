@@ -32,13 +32,30 @@ struct Wallet: Identifiable, Codable {
     /// deserialization — never written to SwiftData storage.
     var descriptor: String? = nil
 
-    init(id: UUID, name: String, theme: WalletTheme, balanceBTC: Double, mnemonicPhrase: String? = nil, descriptor: String? = nil) {
+    /// Script type a watch-only extended public key is tracked with, as stored at import.
+    ///
+    /// `nil` for seed and address wallets, and for `xpub`/`tpub` wallets imported before
+    /// the type could be chosen: those keep the legacy (P2PKH) script they have always
+    /// been tracked with (see `XpubScriptType.resolved(forKey:chosen:)`). Not sensitive,
+    /// so it is persisted in SwiftData.
+    var xpubScriptType: XpubScriptType? = nil
+
+    init(
+        id: UUID,
+        name: String,
+        theme: WalletTheme,
+        balanceBTC: Double,
+        mnemonicPhrase: String? = nil,
+        descriptor: String? = nil,
+        xpubScriptType: XpubScriptType? = nil
+    ) {
         self.id = id
         self.name = name
         self.theme = theme
         self.balanceBTC = balanceBTC
         self.mnemonicPhrase = mnemonicPhrase
         self.descriptor = descriptor
+        self.xpubScriptType = xpubScriptType
     }
 
     /// Whether this wallet is a single-address watch-only import (bc1/tb1/1/3).
@@ -55,6 +72,6 @@ struct Wallet: Identifiable, Codable {
     /// `mnemonicPhrase` and `descriptor` are intentionally omitted — they live
     /// exclusively in the iOS Keychain, keyed by the wallet's UUID.
     private enum CodingKeys: String, CodingKey {
-        case id, name, theme, balanceBTC
+        case id, name, theme, balanceBTC, xpubScriptType
     }
 }

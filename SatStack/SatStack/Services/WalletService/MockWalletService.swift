@@ -74,7 +74,7 @@ struct MockWalletService: WalletServiceProtocol {
                 descriptor: address
             )
 
-        case .xpub(let key):
+        case .xpub(let key, let scriptType):
             guard key.hasPrefix("xpub") || key.hasPrefix("ypub") || key.hasPrefix("zpub") else {
                 throw WalletServiceError.invalidImportSource(
                     "'\(key.prefix(8))…' is not a recognised extended public key prefix."
@@ -85,7 +85,8 @@ struct MockWalletService: WalletServiceProtocol {
                 name: "Watch-only xpub",
                 theme: .watchOnly,
                 balanceBTC: 1.00000000,
-                descriptor: key
+                descriptor: key,
+                xpubScriptType: XpubScriptType.implied(byKey: key) ?? scriptType
             )
 
         case .privateKey(let wif):

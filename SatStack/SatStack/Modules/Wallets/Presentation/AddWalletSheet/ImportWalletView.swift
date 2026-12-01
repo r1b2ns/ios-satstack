@@ -24,6 +24,7 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
             VStack(alignment: .leading, spacing: 20) {
                 buildInstructions()
                 buildInputEditor()
+                if XpubScriptType.requiresChoice(forKey: trimmedInput) { buildScriptTypePicker() }
                 if let error = errorMessage { buildErrorLabel(error) }
                 buildPasteButton()
                 buildImportButton()
@@ -59,6 +60,27 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .focused($isInputFocused)
+    }
+
+    /// A plain `xpub`/`tpub` doesn't say which addresses it was used with, so the user picks.
+    private func buildScriptTypePicker() -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Address type")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                Spacer()
+                Picker("Address type", selection: $viewModel.uiState.importScriptType) {
+                    ForEach(XpubScriptType.allCases) { scriptType in
+                        Text(scriptType.title).tag(scriptType)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            Text("An xpub doesn't say which kind of addresses your wallet uses. Choose the one shown in your wallet app; most current wallets use Native SegWit.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private func buildErrorLabel(_ message: String) -> some View {

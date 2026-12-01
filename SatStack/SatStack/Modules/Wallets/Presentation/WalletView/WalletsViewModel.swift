@@ -145,6 +145,7 @@ protocol WalletsViewModelProtocol: ObservableObject {
 
     /// Detects the input type (seed phrase, xpub, or Bitcoin address), validates
     /// it with the wallet service, checks for duplicates, and persists — all in one step.
+    /// A plain `xpub`/`tpub` is tracked with `uiState.importScriptType`.
     func importWallet(input: String) async throws
 
     /// Syncs all wallets sequentially. Called on first load.
@@ -250,6 +251,10 @@ struct WalletsUiState {
     /// Controls whether the import screen is presented on its own (re-import flow).
     var isPresentingImportSheet: Bool = false
 
+    /// Script type picked on the import screen for a plain `xpub`/`tpub`, whose prefix
+    /// does not say which addresses it was used with.
+    var importScriptType: XpubScriptType = .importDefault
+
     /// Non-nil when adding a wallet failed, e.g. because its secret could not be stored.
     var addWalletErrorMessage: String? = nil
 
@@ -344,6 +349,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     // MARK: - Actions
 
     func showAddWallet() {
+        uiState.importScriptType = .importDefault
         uiState.isPresentingAddSheet = true
     }
 
@@ -434,6 +440,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     }
 
     func showReimportWallet() {
+        uiState.importScriptType = .importDefault
         uiState.isPresentingImportSheet = true
     }
 
@@ -548,10 +555,17 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         let addressPrefixes = Self.addressPrefixes
 
         if xpubPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
-            guard !uiState.wallets.contains(where: { $0.descriptor == trimmed }) else {
+            let scriptType = XpubScriptType.implied(byKey: trimmed) ?? uiState.importScriptType
+            // The same key tracked with another script type is a different set of addresses,
+            // e.g. to fix an xpub imported before its type could be chosen.
+            let isDuplicate = uiState.wallets.contains { wallet in
+                wallet.descriptor == trimmed
+                    && XpubScriptType.resolved(forKey: trimmed, chosen: wallet.xpubScriptType) == scriptType
+            }
+            guard !isDuplicate else {
                 throw WalletServiceError.invalidImportSource(String(localized: "This xpub is already imported."))
             }
-            source = .xpub(trimmed)
+            source = .xpub(trimmed, scriptType: scriptType)
         } else if addressPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
             guard !uiState.wallets.contains(where: { $0.descriptor == trimmed }) else {
                 throw WalletServiceError.invalidImportSource(String(localized: "This address is already imported."))

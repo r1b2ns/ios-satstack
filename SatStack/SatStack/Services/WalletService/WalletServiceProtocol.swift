@@ -17,7 +17,10 @@ enum WalletImportSource {
 
     /// An extended public key for watch-only HD tracking.
     /// Mainnet: xpub / ypub / zpub. Signet/Testnet: tpub / upub / vpub.
-    case xpub(String)
+    ///
+    /// `scriptType` applies to `xpub`/`tpub`, whose prefix does not determine it;
+    /// `ypub`/`zpub`/`upub`/`vpub` always use the script their prefix implies.
+    case xpub(String, scriptType: XpubScriptType)
 
     /// A Wallet Import Format (WIF) encoded private key.
     case privateKey(String)
