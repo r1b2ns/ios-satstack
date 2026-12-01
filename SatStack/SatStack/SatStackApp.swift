@@ -8,7 +8,10 @@ struct SatStackApp: App {
 
     /// Controls which tab is visible. Injected as an environment object so
     /// any view can switch tabs programmatically (e.g. from a widget action).
-    @StateObject private var tabSelection = AppTabSelection()
+    @StateObject private var tabSelection: AppTabSelection
+
+    /// App-level coordinator: navigation between modules (e.g. from a tapped notification).
+    @StateObject private var mainCoordinator: MainCoordinator
 
     /// Controls the welcome screen shown on first launch.
     @State private var showWelcome = !UserDefaults.standard.hasSeenWelcome
@@ -20,6 +23,10 @@ struct SatStackApp: App {
     private let modelContainer: ModelContainer
 
     init() {
+        let tabSelection = AppTabSelection()
+        _tabSelection = StateObject(wrappedValue: tabSelection)
+        _mainCoordinator = StateObject(wrappedValue: MainCoordinator(tabSelection: tabSelection))
+
         let container = ModelContainerFactory.makeAppContainer()
         self.modelContainer = container
         SwiftDataStorable.shared = SwiftDataStorable(modelContainer: container)
@@ -56,7 +63,7 @@ struct SatStackApp: App {
                     .tag(AppTab.wallets)
                 #endif
 
-                TransactionListViewFactory.build()
+                TransactionListViewFactory.build(mainCoordinator: mainCoordinator)
                     .tabItem {
                         Label {
                             Text("Watching")
@@ -81,6 +88,10 @@ struct SatStackApp: App {
             .onOpenURL { url in
                 handleDeepLink(url)
             }
+            // Notification taps (cold or warm launch): the pending route is replayed on subscribe.
+            .onReceive(NotificationRouter.shared.$pendingRoute.compactMap { $0 }) { _ in
+                handleNotificationRoute()
+            }
             // Marked as seen on any dismissal: the Continue button or a swipe down.
             .sheet(isPresented: $showWelcome, onDismiss: markWelcomeAsSeen) {
                 WelcomeView {
@@ -95,6 +106,14 @@ struct SatStackApp: App {
 
     private func markWelcomeAsSeen() {
         UserDefaults.standard.hasSeenWelcome = true
+    }
+
+    // MARK: - Notifications
+
+    private func handleNotificationRoute() {
+        guard let route = NotificationRouter.shared.consumePendingRoute() else { return }
+        Log.print.info("[Notification] Opening the route of a tapped notification.")
+        mainCoordinator.navigate(to: route)
     }
 
     // MARK: - Deep Link

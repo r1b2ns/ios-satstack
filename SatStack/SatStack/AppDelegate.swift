@@ -71,7 +71,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         return [.banner, .sound, .badge]
     }
 
-    // Called when the user interacts with a notification
+    // Called when the user interacts with a notification, including the tap that launches the app.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         Log.print.info("👆 User interacted with notification")
 
@@ -79,5 +79,11 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         let userInfo = response.notification.request.content.userInfo
         let payloadKeys = userInfo.keys.map { "\($0)" }.sorted().joined(separator: ", ")
         Log.print.info("📦 Payload keys: [\(payloadKeys)]")
+
+        // Hand the tap to the SwiftUI layer, which routes it through MainCoordinator.
+        let route = NotificationRouter.route(for: userInfo)
+        await MainActor.run {
+            NotificationRouter.shared.open(route)
+        }
     }
 }

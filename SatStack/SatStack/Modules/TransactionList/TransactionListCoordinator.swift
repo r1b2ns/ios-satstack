@@ -35,4 +35,11 @@ final class TransactionListCoordinator: MainCoordinatorProtocol {
     func presentRegisterTransaction() {
         showRegisterTransaction = true
     }
+
+    /// Shows `txId` on top of the list, closing whatever the module was showing.
+    /// Used for requests from outside the module, e.g. a tapped notification.
+    func openTransaction(txId: String) {
+        showRegisterTransaction = false
+        path = NavigationPath([TransactionListRoute.detail(txId: txId)])
+    }
 }

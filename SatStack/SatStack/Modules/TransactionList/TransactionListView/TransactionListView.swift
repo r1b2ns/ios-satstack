@@ -6,8 +6,10 @@ import UserNotifications
 struct TransactionListViewFactory {
     /// Module entry point.
     /// Returns a view that internally manages the lifecycle of the coordinator and viewModel.
-    static func build() -> some View {
-        TransactionListEntry()
+    /// - Parameter mainCoordinator: Delivers requests from outside the module, such as a
+    ///   transaction to open after a notification tap.
+    static func build(mainCoordinator: MainCoordinator) -> some View {
+        TransactionListEntry(mainCoordinator: mainCoordinator)
     }
 }
 
@@ -16,12 +18,19 @@ struct TransactionListViewFactory {
 /// Private view that holds the lifecycle of `coordinator` and `viewModel`,
 /// ensuring both survive re-renders from the parent.
 private struct TransactionListEntry: View {
+    @ObservedObject var mainCoordinator: MainCoordinator
     @StateObject private var coordinator = TransactionListCoordinator()
     @StateObject private var viewModel   = TransactionListViewModel()
 
     var body: some View {
         TransactionListView(viewModel: viewModel)
             .environmentObject(coordinator)
+            // A pending request is replayed on subscribe, so it is not lost when
+            // this tab is created after the request was made.
+            .onReceive(mainCoordinator.$pendingTransactionId.compactMap { $0 }) { _ in
+                guard let txId = mainCoordinator.consumePendingTransaction() else { return }
+                coordinator.openTransaction(txId: txId)
+            }
     }
 }
 
