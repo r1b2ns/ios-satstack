@@ -18,7 +18,8 @@ struct TransactionListViewFactory {
 /// Private view that holds the lifecycle of `coordinator` and `viewModel`,
 /// ensuring both survive re-renders from the parent.
 private struct TransactionListEntry: View {
-    @ObservedObject var mainCoordinator: MainCoordinator
+    /// Owned by the app root; read for its requests, not observed for changes.
+    let mainCoordinator: MainCoordinator
     @StateObject private var coordinator = TransactionListCoordinator()
     @StateObject private var viewModel   = TransactionListViewModel()
 
@@ -26,8 +27,9 @@ private struct TransactionListEntry: View {
         TransactionListView(viewModel: viewModel)
             .environmentObject(coordinator)
             // A pending request is replayed on subscribe, so it is not lost when
-            // this tab is created after the request was made.
-            .onReceive(mainCoordinator.$pendingTransactionId.compactMap { $0 }) { _ in
+            // this tab is created after the request was made; a later request is
+            // delivered once it is stored.
+            .onReceive(mainCoordinator.pendingTransactionIds) { _ in
                 guard let txId = mainCoordinator.consumePendingTransaction() else { return }
                 coordinator.openTransaction(txId: txId)
             }

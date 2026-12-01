@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Keys read from the payload of a tapped push notification.
@@ -13,25 +14,44 @@ enum NotificationPayloadKey {
 /// Hands notification taps from the `AppDelegate` to the SwiftUI layer.
 ///
 /// The delegate records the route of a tapped notification here; the app root
-/// observes `pendingRoute` and passes it to `MainCoordinator`. The route stays
-/// pending until it is consumed, so a tap that launched the app is not lost
+/// subscribes to `pendingRoutes` and passes each route to `MainCoordinator`. The route
+/// stays pending until it is consumed, so a tap that launched the app is not lost
 /// while the UI is still being built.
 @MainActor
-final class NotificationRouter: ObservableObject {
+final class NotificationRouter {
 
     static let shared = NotificationRouter()
 
-    /// The route of the last tapped notification, until the app root consumes it.
-    @Published private(set) var pendingRoute: AppRoute?
+    /// Holds the pending route. A `CurrentValueSubject` stores a new value before it
+    /// notifies its subscribers (`@Published` notifies in `willSet`, before the value
+    /// is stored), so a subscriber that consumes the route when it is notified reads
+    /// the route it was notified of.
+    private let pendingRouteSubject = CurrentValueSubject<AppRoute?, Never>(nil)
 
-    func open(_ route: AppRoute) {
-        pendingRoute = route
+    /// The route of the last tapped notification, until the app root consumes it.
+    var pendingRoute: AppRoute? {
+        pendingRouteSubject.value
     }
 
-    /// Returns the pending route and clears it.
+    /// Emits each route once it is stored: the route already pending when subscribing
+    /// (a tap that launched the app) and every later tap (the app was running).
+    var pendingRoutes: AnyPublisher<AppRoute, Never> {
+        pendingRouteSubject
+            .compactMap { $0 }
+            .eraseToAnyPublisher()
+    }
+
+    func open(_ route: AppRoute) {
+        pendingRouteSubject.send(route)
+    }
+
+    /// Returns the pending route and clears it, so each route is handled once.
     func consumePendingRoute() -> AppRoute? {
-        defer { pendingRoute = nil }
-        return pendingRoute
+        let route = pendingRouteSubject.value
+        if route != nil {
+            pendingRouteSubject.send(nil)
+        }
+        return route
     }
 
     // MARK: - Payload parsing

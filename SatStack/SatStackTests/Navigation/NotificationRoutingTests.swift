@@ -50,6 +50,20 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertNil(sut.consumePendingRoute())
     }
 
+    /// The root cause of the warm-launch defect: a subscriber must read the route it
+    /// is notified of, not the one stored before it.
+    func test_router_storesTheRouteBeforeItNotifies() {
+        let sut = NotificationRouter()
+        var storedWhenNotified: [AppRoute?] = []
+        let subscription = sut.pendingRoutes.sink { _ in storedWhenNotified.append(sut.pendingRoute) }
+
+        sut.open(.transactions(txId: Self.txId))
+        sut.open(.transactions(txId: Self.otherTxId))
+
+        XCTAssertEqual(storedWhenNotified, [.transactions(txId: Self.txId), .transactions(txId: Self.otherTxId)])
+        subscription.cancel()
+    }
+
     // MARK: - MainCoordinator
 
     func test_mainCoordinator_transactionsRoute_selectsTheWatchingTab() {
@@ -106,6 +120,20 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertNil(sut.pendingTransactionId)
     }
 
+    /// A module subscribed to the coordinator must read the request it is notified of,
+    /// not the one stored before it.
+    func test_mainCoordinator_storesTheTransactionBeforeItNotifies() {
+        let sut = MainCoordinator(tabSelection: AppTabSelection())
+        var storedWhenNotified: [String?] = []
+        let subscription = sut.pendingTransactionIds.sink { _ in storedWhenNotified.append(sut.pendingTransactionId) }
+
+        sut.navigate(to: .transactions(txId: Self.txId))
+        sut.navigate(to: .transactions(txId: Self.otherTxId))
+
+        XCTAssertEqual(storedWhenNotified, [Self.txId, Self.otherTxId])
+        subscription.cancel()
+    }
+
     // MARK: - Cold launch (the tap launched the app)
 
     /// The app root subscribes to the router once its UI is built; a tap recorded by
@@ -158,30 +186,15 @@ final class NotificationRoutingTests: XCTestCase {
 
     // MARK: - Warm launch (the app was running)
 
-    /// Known defect, kept visible here: `@Published` emits before it stores the new
-    /// value, so a handler that consumes the pending route when it is notified (as
-    /// SatStackApp and the Watching tab do in `onReceive`) reads the previous value.
-    /// The first tap on a running app is missed and each later tap opens the one
-    /// before it. When that is fixed these expected failures turn into failures,
-    /// and the `XCTExpectFailure` blocks should be removed.
-    private static let warmLaunchDefect = "@Published emits before the route is stored, so consuming it on receipt reads the previous value"
-
     func test_warmLaunch_appRootHandlesTheTapWhenItArrives() {
         let router = NotificationRouter()
-        var delivered: [AppRoute] = []
         var handled: [AppRoute] = []
-        let subscription = router.$pendingRoute.compactMap { $0 }.sink { route in
-            delivered.append(route)
-            if let pending = router.consumePendingRoute() { handled.append(pending) }
-        }
+        let subscription = Self.subscribeAppRoot(to: router) { handled.append($0) }
 
         router.open(.transactions(txId: Self.txId))
 
-        XCTAssertEqual(delivered, [.transactions(txId: Self.txId)], "The tap reaches the running app")
-        XCTExpectFailure(Self.warmLaunchDefect) {
-            XCTAssertEqual(handled, [.transactions(txId: Self.txId)])
-            XCTAssertNil(router.pendingRoute)
-        }
+        XCTAssertEqual(handled, [.transactions(txId: Self.txId)])
+        XCTAssertNil(router.pendingRoute)
         subscription.cancel()
     }
 
@@ -193,10 +206,47 @@ final class NotificationRoutingTests: XCTestCase {
 
         mainCoordinator.navigate(to: .transactions(txId: Self.txId))
 
-        XCTExpectFailure(Self.warmLaunchDefect) {
-            XCTAssertEqual(openedURLs, [NetworkConfig.transactionURL(txid: Self.txId)].compactMap { $0 })
-        }
+        XCTAssertEqual(openedURLs, [NetworkConfig.transactionURL(txid: Self.txId)].compactMap { $0 })
+        XCTAssertNil(mainCoordinator.pendingTransactionId)
         subscription.cancel()
+    }
+
+    /// The reported symptom: on a running app each tap opened the transaction of the
+    /// tap before it. Every tap must open its own transaction, once.
+    func test_warmLaunch_eachTapOpensItsOwnTransaction() {
+        let router = NotificationRouter()
+        let tabSelection = AppTabSelection()
+        let mainCoordinator = MainCoordinator(tabSelection: tabSelection)
+        var openedURLs: [URL] = []
+        let module = TransactionListCoordinator(openURL: { openedURLs.append($0) })
+        var subscriptions = Set<AnyCancellable>()
+        Self.subscribeAppRoot(to: router) { mainCoordinator.navigate(to: $0) }.store(in: &subscriptions)
+        Self.subscribeWatchingTab(to: mainCoordinator, module: module).store(in: &subscriptions)
+
+        router.open(.transactions(txId: Self.txId))
+        router.open(.transactions(txId: Self.otherTxId))
+
+        XCTAssertEqual(tabSelection.selectedTab, .watching)
+        XCTAssertEqual(
+            openedURLs,
+            [NetworkConfig.transactionURL(txid: Self.txId), NetworkConfig.transactionURL(txid: Self.otherTxId)].compactMap { $0 }
+        )
+        XCTAssertNil(router.pendingRoute)
+        XCTAssertNil(mainCoordinator.pendingTransactionId)
+    }
+
+    /// SwiftUI subscribes `onReceive` again when the view is rebuilt; a handled tap
+    /// must not be replayed then.
+    func test_warmLaunch_aResubscribedAppRootDoesNotHandleTheTapAgain() {
+        let router = NotificationRouter()
+        var handled: [AppRoute] = []
+        let first = Self.subscribeAppRoot(to: router) { handled.append($0) }
+        router.open(.transactions(txId: Self.txId))
+        first.cancel()
+
+        Self.subscribeAppRoot(to: router) { handled.append($0) }.cancel()
+
+        XCTAssertEqual(handled, [.transactions(txId: Self.txId)])
     }
 
     // MARK: - App wiring
@@ -206,7 +256,7 @@ final class NotificationRoutingTests: XCTestCase {
         to router: NotificationRouter,
         handle: @escaping (AppRoute) -> Void
     ) -> AnyCancellable {
-        router.$pendingRoute.compactMap { $0 }.sink { _ in
+        router.pendingRoutes.sink { _ in
             guard let route = router.consumePendingRoute() else { return }
             handle(route)
         }
@@ -218,7 +268,7 @@ final class NotificationRoutingTests: XCTestCase {
         to mainCoordinator: MainCoordinator,
         module: TransactionListCoordinator
     ) -> AnyCancellable {
-        mainCoordinator.$pendingTransactionId.compactMap { $0 }.sink { _ in
+        mainCoordinator.pendingTransactionIds.sink { _ in
             guard let txId = mainCoordinator.consumePendingTransaction() else { return }
             module.openTransaction(txId: txId)
         }

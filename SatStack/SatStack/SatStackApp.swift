@@ -87,8 +87,9 @@ struct SatStackApp: App {
             .onOpenURL { url in
                 handleDeepLink(url)
             }
-            // Notification taps (cold or warm launch): the pending route is replayed on subscribe.
-            .onReceive(NotificationRouter.shared.$pendingRoute.compactMap { $0 }) { _ in
+            // Notification taps. Cold launch: the pending route is replayed on subscribe.
+            // Warm launch: each tap is delivered once the router has stored it.
+            .onReceive(NotificationRouter.shared.pendingRoutes) { _ in
                 handleNotificationRoute()
             }
             // Marked as seen on any dismissal: the Continue button or a swipe down.
