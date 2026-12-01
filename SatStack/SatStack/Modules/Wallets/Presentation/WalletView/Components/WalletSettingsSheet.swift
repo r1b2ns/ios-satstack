@@ -7,8 +7,9 @@ import SwiftUI
 /// Options:
 /// - **Change Name** — dismisses the sheet and triggers the rename alert
 /// - **Backup** — after device-owner authentication, navigates to `SeedPhraseView` in read-only mode
-/// - **Delete** — shows a confirmation alert; on confirmation and device-owner
-///   authentication removes the wallet
+/// - **Delete** — after device-owner authentication removes the wallet. A seed wallet
+///   holding (or possibly holding) funds shows its balance and requires an explicit
+///   "I have my seed phrase backed up" confirmation; any other wallet a confirmation alert.
 struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
 
     let wallet: Wallet
@@ -18,6 +19,8 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
 
     @State private var showBackup = false
     @State private var showDeleteAlert = false
+    @State private var showDeleteConfirmation = false
+    @State private var isSeedBackupConfirmed = false
     @State private var sheetDetent: PresentationDetent = .medium
 
     var body: some View {
@@ -27,6 +30,9 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(isPresented: $showBackup) {
                     buildBackupView()
+                }
+                .navigationDestination(isPresented: $showDeleteConfirmation) {
+                    buildDeleteConfirmationView()
                 }
                 .alert("Delete Wallet", isPresented: $showDeleteAlert) {
                     buildDeleteAlertActions()
@@ -43,6 +49,12 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
         .presentationDragIndicator(.visible)
         .onChange(of: showBackup) { _, navigated in
             sheetDetent = navigated ? .large : .medium
+        }
+        .onChange(of: showDeleteConfirmation) { _, navigated in
+            sheetDetent = navigated ? .large : .medium
+            if !navigated {
+                isSeedBackupConfirmed = false
+            }
         }
     }
 
@@ -92,7 +104,11 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                     titleColor: .red,
                     shouldShowChevron: false
                 ) {
-                    showDeleteAlert = true
+                    if viewModel.requiresSeedBackupConfirmation(toDelete: wallet.id) {
+                        showDeleteConfirmation = true
+                    } else {
+                        showDeleteAlert = true
+                    }
                 }
             }
         }
@@ -147,11 +163,71 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
     private func buildDeleteAlertActions() -> some View {
         Button("Yes", role: .destructive) {
             Task {
-                if await viewModel.deleteWallet(id: wallet.id) {
+                if await viewModel.deleteWallet(id: wallet.id, seedBackupConfirmed: false) {
                     dismiss()
                 }
             }
         }
         Button("Cancel", role: .cancel) {}
+    }
+
+    // MARK: - Funded wallet delete confirmation
+
+    /// Shown instead of the alert when the wallet has a seed phrase and funds:
+    /// states the balance and only enables deletion once the user confirms the backup.
+    private func buildDeleteConfirmationView() -> some View {
+        List {
+            Section {
+                Label(
+                    "Deleting this wallet removes its keys from this device. Only your seed phrase can restore access to these funds.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+            }
+
+            buildDeleteBalanceSection()
+
+            Section {
+                Toggle("I have my seed phrase backed up", isOn: $isSeedBackupConfirmed)
+            }
+
+            Section {
+                buildConfirmDeleteButton()
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Delete Wallet")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func buildDeleteBalanceSection() -> some View {
+        Section {
+            BalanceDisplayFormatView(sats: viewModel.uiState.walletBalances[wallet.id] ?? wallet.balanceSats)
+                .font(.title3)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        } header: {
+            Text("Balance")
+        } footer: {
+            if viewModel.uiState.walletSyncStates[wallet.id] != .synced {
+                Text("Last known balance. The wallet may hold more until it finishes syncing.")
+            }
+        }
+    }
+
+    private func buildConfirmDeleteButton() -> some View {
+        Button(role: .destructive) {
+            Task {
+                if await viewModel.deleteWallet(id: wallet.id, seedBackupConfirmed: isSeedBackupConfirmed) {
+                    dismiss()
+                }
+            }
+        } label: {
+            Text("Delete Wallet")
+                .fontWeight(.semibold)
+                .frame(maxWidth: .infinity)
+        }
+        .disabled(!isSeedBackupConfirmed)
     }
 }

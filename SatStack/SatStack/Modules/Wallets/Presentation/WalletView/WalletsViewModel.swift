@@ -60,10 +60,16 @@ protocol WalletsViewModelProtocol: ObservableObject {
     func updateWalletName(id: UUID, name: String)
     func addWallet(_ wallet: Wallet)
 
+    /// True when deleting the wallet must first be confirmed with "I have my seed phrase
+    /// backed up": it has a seed phrase and a balance that is non-zero or not yet synced.
+    func requiresSeedBackupConfirmation(toDelete id: UUID) -> Bool
+
     /// Asks the device owner to authenticate, then deletes the wallet and its keys.
+    /// - Parameter seedBackupConfirmed: Whether the user confirmed having the seed phrase
+    ///   backed up. Required when `requiresSeedBackupConfirmation(toDelete:)` is `true`.
     /// - Returns: `true` when the wallet was deleted.
     @discardableResult
-    func deleteWallet(id: UUID) async -> Bool
+    func deleteWallet(id: UUID, seedBackupConfirmed: Bool) async -> Bool
 
     /// Asks the device owner to authenticate before a seed phrase backup is shown.
     /// - Returns: `true` when the seed phrase may be displayed.
@@ -324,10 +330,23 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         }
     }
 
+    func requiresSeedBackupConfirmation(toDelete id: UUID) -> Bool {
+        guard let wallet = uiState.wallets.first(where: { $0.id == id }),
+              wallet.mnemonicPhrase != nil else { return false }
+        // Until a sync confirms it, a zero balance may just be stale — treat it as funded.
+        let isBalanceConfirmed = uiState.walletSyncStates[id] == .synced
+        let balanceSats = uiState.walletBalances[id] ?? wallet.balanceSats
+        return balanceSats > 0 || !isBalanceConfirmed
+    }
+
     @MainActor
     @discardableResult
-    func deleteWallet(id: UUID) async -> Bool {
+    func deleteWallet(id: UUID, seedBackupConfirmed: Bool) async -> Bool {
         guard uiState.wallets.contains(where: { $0.id == id }) else { return false }
+        guard seedBackupConfirmed || !requiresSeedBackupConfirmation(toDelete: id) else {
+            Log.print.warning("Refusing to delete a funded wallet without a confirmed seed phrase backup.")
+            return false
+        }
         guard await authenticateDeviceOwner(reason: String(localized: "Authenticate to delete this wallet.")) else {
             return false
         }

@@ -67,7 +67,7 @@ final class WalletsViewModelTests: XCTestCase {
     func test_deleteWallet_authenticated_removesWallet() async throws {
         let sut = try await makeSUT()
 
-        let deleted = await sut.deleteWallet(id: wallet.id)
+        let deleted = await sut.deleteWallet(id: wallet.id, seedBackupConfirmed: true)
 
         XCTAssertTrue(deleted)
         XCTAssertEqual(authenticator.reasons.count, 1)
@@ -78,7 +78,7 @@ final class WalletsViewModelTests: XCTestCase {
         let sut = try await makeSUT()
         authenticator.result = .denied
 
-        let deleted = await sut.deleteWallet(id: wallet.id)
+        let deleted = await sut.deleteWallet(id: wallet.id, seedBackupConfirmed: true)
 
         XCTAssertFalse(deleted)
         XCTAssertEqual(sut.uiState.wallets.map(\.id), [wallet.id])
@@ -89,11 +89,67 @@ final class WalletsViewModelTests: XCTestCase {
         let sut = try await makeSUT()
         authenticator.result = .unavailable
 
-        let deleted = await sut.deleteWallet(id: wallet.id)
+        let deleted = await sut.deleteWallet(id: wallet.id, seedBackupConfirmed: true)
 
         XCTAssertFalse(deleted)
         XCTAssertEqual(sut.uiState.wallets.map(\.id), [wallet.id])
         XCTAssertTrue(sut.uiState.isPresentingAuthenticationError)
+    }
+
+    // MARK: - Seed backup confirmation
+
+    func test_requiresSeedBackupConfirmation_seedWalletWithBalance() async throws {
+        let sut = try await makeSUT()
+        sut.uiState.walletSyncStates[wallet.id] = .synced
+        sut.uiState.walletBalances[wallet.id] = 1
+
+        XCTAssertTrue(sut.requiresSeedBackupConfirmation(toDelete: wallet.id))
+    }
+
+    func test_requiresSeedBackupConfirmation_emptySyncedSeedWallet_isNotRequired() async throws {
+        let sut = try await makeSUT()
+        sut.uiState.walletSyncStates[wallet.id] = .synced
+        sut.uiState.walletBalances[wallet.id] = 0
+
+        XCTAssertFalse(sut.requiresSeedBackupConfirmation(toDelete: wallet.id))
+    }
+
+    func test_requiresSeedBackupConfirmation_unsyncedSeedWallet_isRequired() async throws {
+        let sut = try await makeSUT()
+        sut.uiState.walletBalances[wallet.id] = 0
+        sut.uiState.walletSyncStates[wallet.id] = .failed("offline")
+
+        XCTAssertTrue(sut.requiresSeedBackupConfirmation(toDelete: wallet.id))
+    }
+
+    func test_requiresSeedBackupConfirmation_watchOnlyWallet_isNotRequired() async throws {
+        let sut = try await makeSUT()
+        let watchOnly = Wallet(id: UUID(), name: "Watch", theme: .watchOnly, balanceBTC: 2, descriptor: "tb1qexample")
+        sut.uiState.wallets.append(watchOnly)
+
+        XCTAssertFalse(sut.requiresSeedBackupConfirmation(toDelete: watchOnly.id))
+    }
+
+    func test_deleteWallet_fundedSeedWalletWithoutBackupConfirmation_isRefused() async throws {
+        let sut = try await makeSUT()
+
+        let deleted = await sut.deleteWallet(id: wallet.id, seedBackupConfirmed: false)
+
+        XCTAssertFalse(deleted)
+        XCTAssertTrue(authenticator.reasons.isEmpty)
+        XCTAssertEqual(sut.uiState.wallets.map(\.id), [wallet.id])
+    }
+
+    func test_deleteWallet_watchOnlyWallet_needsOnlyAuthentication() async throws {
+        let sut = try await makeSUT()
+        let watchOnly = Wallet(id: UUID(), name: "Watch", theme: .watchOnly, balanceBTC: 2, descriptor: "tb1qexample")
+        sut.uiState.wallets.append(watchOnly)
+
+        let deleted = await sut.deleteWallet(id: watchOnly.id, seedBackupConfirmed: false)
+
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(authenticator.reasons.count, 1)
+        XCTAssertFalse(sut.uiState.wallets.contains { $0.id == watchOnly.id })
     }
 
     // MARK: - authorizeSeedBackup

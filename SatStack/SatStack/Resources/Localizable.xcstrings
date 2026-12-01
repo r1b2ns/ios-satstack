@@ -271,6 +271,17 @@
         }
       }
     },
+    "Balance" : {
+      "comment" : "WalletSettingsSheet — section header showing the balance of the wallet about to be deleted",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saldo"
+          }
+        }
+      }
+    },
     "Balance doesn't look right?" : {
       "comment" : "WalletsView — rescan tip title",
       "localizations" : {
@@ -613,6 +624,17 @@
         }
       }
     },
+    "Deleting this wallet removes its keys from this device. Only your seed phrase can restore access to these funds." : {
+      "comment" : "WalletSettingsSheet — warning on the delete confirmation screen of a funded seed wallet",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir esta carteira remove as chaves dela deste dispositivo. Somente sua frase semente pode restaurar o acesso a esses fundos."
+          }
+        }
+      }
+    },
     "Deriving address…" : {
       "comment" : "ReceiveAddressSheet — loading state while deriving the receive address",
       "localizations" : {
@@ -861,6 +883,17 @@
         }
       }
     },
+    "I have my seed phrase backed up" : {
+      "comment" : "WalletSettingsSheet — toggle required before deleting a funded seed wallet",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenho o backup da minha frase semente"
+          }
+        }
+      }
+    },
     "I understand and want to pay this fee" : {
       "comment" : "ReviewTransactionView — toggle the user must turn on to send with an unusually high fee",
       "localizations" : {
@@ -968,6 +1001,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saiba instantaneamente quando sua transação for confirmada na blockchain."
+          }
+        }
+      }
+    },
+    "Last known balance. The wallet may hold more until it finishes syncing." : {
+      "comment" : "WalletSettingsSheet — delete confirmation footer when the wallet has not finished syncing",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Último saldo conhecido. A carteira pode ter mais até terminar de sincronizar."
           }
         }
       }
