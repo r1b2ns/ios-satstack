@@ -41,22 +41,38 @@ enum BlockchainBackend {
 /// Both paths attach a script inspector that logs progress to the console via
 /// `Log.print` — `WalletFullScanScriptInspector` for full scans and
 /// `WalletSyncScriptInspector` for incremental syncs.
+///
+/// ### Threading
+/// Every BDK call blocks, so each operation runs on its wallet's serial queue
+/// (`BDKWalletQueue`): never on Swift's cooperative thread pool, and never at the same
+/// time as another operation on the same wallet — even one started by another instance.
 struct BDKWalletService: WalletServiceProtocol {
 
     /// The blockchain backend used for wallet synchronisation.
     let backend: BlockchainBackend
 
-    init(backend: BlockchainBackend = .electrum) {
+    /// Serialises the BDK work of each wallet. Shared by every instance by default.
+    let walletQueue: BDKWalletQueue
+
+    init(backend: BlockchainBackend = .electrum, walletQueue: BDKWalletQueue = .shared) {
         self.backend = backend
+        self.walletQueue = walletQueue
     }
 
     // MARK: - createNewWallet
 
     func createNewWallet() async throws -> WalletCreationResult {
+        let walletId = UUID()
+        return try await walletQueue.run(walletId: walletId) { _ in
+            try createNewWallet(id: walletId)
+        }
+    }
+
+    /// Generates the seed and creates the wallet's database. Runs on the wallet's queue.
+    private func createNewWallet(id walletId: UUID) throws -> WalletCreationResult {
         let mnemonic = Mnemonic(wordCount: .words12)
         let phrase = mnemonic.description
         let words = phrase.components(separatedBy: " ")
-        let walletId = UUID()
 
         let secretKey = DescriptorSecretKey(network: BDKNetworkConfig.network, mnemonic: mnemonic, password: nil)
         let externalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .external, network: BDKNetworkConfig.network)
@@ -87,22 +103,24 @@ struct BDKWalletService: WalletServiceProtocol {
             let mnemonic = try Self.parseMnemonic(phrase)
             let walletId = UUID()
 
-            let secretKey = DescriptorSecretKey(network: BDKNetworkConfig.network, mnemonic: mnemonic, password: nil)
-            let externalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .external, network: BDKNetworkConfig.network)
-            let internalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .internal, network: BDKNetworkConfig.network)
+            return try await walletQueue.run(walletId: walletId) { _ in
+                let secretKey = DescriptorSecretKey(network: BDKNetworkConfig.network, mnemonic: mnemonic, password: nil)
+                let externalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .external, network: BDKNetworkConfig.network)
+                let internalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .internal, network: BDKNetworkConfig.network)
 
-            let persister = try Persister.newSqlite(path: Self.walletDatabasePath(for: walletId))
-            let bdkWallet = try BitcoinDevKit.Wallet(
-                descriptor: externalDescriptor,
-                changeDescriptor: internalDescriptor,
-                network: BDKNetworkConfig.network,
-                persister: persister
-            )
-            // Persist the initial wallet state so Wallet.load succeeds on next open.
-            _ = try bdkWallet.persist(persister: persister)
-            Log.print.info("[BDK] Imported wallet created and persisted: \(walletId.uuidString)")
+                let persister = try Persister.newSqlite(path: Self.walletDatabasePath(for: walletId))
+                let bdkWallet = try BitcoinDevKit.Wallet(
+                    descriptor: externalDescriptor,
+                    changeDescriptor: internalDescriptor,
+                    network: BDKNetworkConfig.network,
+                    persister: persister
+                )
+                // Persist the initial wallet state so Wallet.load succeeds on next open.
+                _ = try bdkWallet.persist(persister: persister)
+                Log.print.info("[BDK] Imported wallet created and persisted: \(walletId.uuidString)")
 
-            return Wallet(id: walletId, name: "Imported Wallet", theme: .bitcoin, balanceBTC: 0.0, mnemonicPhrase: phrase)
+                return Wallet(id: walletId, name: "Imported Wallet", theme: .bitcoin, balanceBTC: 0.0, mnemonicPhrase: phrase)
+            }
 
         case .address(let address):
             try Self.validateAddress(address)
@@ -139,9 +157,11 @@ struct BDKWalletService: WalletServiceProtocol {
             let result = try await Self.syncAddressWallet(address: address)
             return result.balance
         }
-        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
-        try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, onProgress: onProgress)
-        return bdkWallet.balance().total.toSat()
+        return try await walletQueue.run(walletId: wallet.id) { operation in
+            let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+            try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, operation: operation, onProgress: onProgress)
+            return bdkWallet.balance().total.toSat()
+        }
     }
 
     // MARK: - fetchWalletTransactions
@@ -154,9 +174,11 @@ struct BDKWalletService: WalletServiceProtocol {
             let result = try await Self.syncAddressWallet(address: address)
             return result.transactions
         }
-        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
-        try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, onProgress: { _ in })
-        return Self.extractTransactions(from: bdkWallet)
+        return try await walletQueue.run(walletId: wallet.id) { operation in
+            let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+            try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, operation: operation, onProgress: { _ in })
+            return Self.extractTransactions(from: bdkWallet)
+        }
     }
 
     // MARK: - syncWallet
@@ -170,11 +192,13 @@ struct BDKWalletService: WalletServiceProtocol {
         if wallet.isAddressWallet, let address = wallet.descriptor {
             return try await Self.syncAddressWallet(address: address)
         }
-        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
-        try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, onProgress: onProgress)
-        let balance = bdkWallet.balance().total.toSat()
-        let transactions = Self.extractTransactions(from: bdkWallet)
-        return (balance, transactions)
+        return try await walletQueue.run(walletId: wallet.id) { operation in
+            let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+            try syncOrFullScan(bdkWallet, persister: persister, walletId: wallet.id, operation: operation, onProgress: onProgress)
+            let balance = bdkWallet.balance().total.toSat()
+            let transactions = Self.extractTransactions(from: bdkWallet)
+            return (balance, transactions)
+        }
     }
 
     // MARK: - fullScanWallet
@@ -187,14 +211,16 @@ struct BDKWalletService: WalletServiceProtocol {
         if wallet.isAddressWallet, let address = wallet.descriptor {
             return try await Self.syncAddressWallet(address: address)
         }
-        Self.resetFullScanFlag(for: wallet.id)
-        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
-        Log.print.info("[BDK] Starting forced full scan for wallet \(wallet.id.uuidString)")
-        try performFullScan(bdkWallet, persister: persister, walletId: wallet.id, onProgress: onProgress)
-        Self.markFullScanCompleted(for: wallet.id)
-        let balance = bdkWallet.balance().total.toSat()
-        let transactions = Self.extractTransactions(from: bdkWallet)
-        return (balance, transactions)
+        return try await walletQueue.run(walletId: wallet.id) { operation in
+            Self.resetFullScanFlag(for: wallet.id)
+            let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+            Log.print.info("[BDK] Starting forced full scan for wallet \(wallet.id.uuidString)")
+            try performFullScan(bdkWallet, persister: persister, walletId: wallet.id, operation: operation, onProgress: onProgress)
+            Self.markFullScanCompleted(for: wallet.id)
+            let balance = bdkWallet.balance().total.toSat()
+            let transactions = Self.extractTransactions(from: bdkWallet)
+            return (balance, transactions)
+        }
     }
 
     // MARK: - getReceiveAddress
@@ -204,13 +230,15 @@ struct BDKWalletService: WalletServiceProtocol {
     /// shows the same address until it is paid, instead of walking past the 20-address stop
     /// gap — beyond which a restore (or another wallet) would not find later payments.
     func getReceiveAddress(for wallet: Wallet) async throws -> String {
-        let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
-        let addressInfo = bdkWallet.nextUnusedAddress(keychain: .external)
-        // Persist a newly revealed index so the address is not handed out again for another payment.
-        _ = try bdkWallet.persist(persister: persister)
-        let address = addressInfo.address.description
-        Log.print.info("[BDK] Receive address derived (index \(addressInfo.index)): \(address)")
-        return address
+        try await walletQueue.run(walletId: wallet.id) { _ in
+            let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
+            let addressInfo = bdkWallet.nextUnusedAddress(keychain: .external)
+            // Persist a newly revealed index so the address is not handed out again for another payment.
+            _ = try bdkWallet.persist(persister: persister)
+            let address = addressInfo.address.description
+            Log.print.info("[BDK] Receive address derived (index \(addressInfo.index)): \(address)")
+            return address
+        }
     }
 
     // MARK: - prepareTransaction
@@ -224,7 +252,18 @@ struct BDKWalletService: WalletServiceProtocol {
         guard wallet.mnemonicPhrase != nil else {
             throw WalletServiceError.broadcastFailed("Watch-only wallets cannot sign transactions.")
         }
+        return try await walletQueue.run(walletId: wallet.id) { _ in
+            try buildTransaction(from: wallet, to: address, amountSats: amountSats, feeRateSatVB: feeRateSatVB)
+        }
+    }
 
+    /// Builds and measures the transaction. Runs on the wallet's queue.
+    private func buildTransaction(
+        from wallet: Wallet,
+        to address: String,
+        amountSats: UInt64,
+        feeRateSatVB: UInt64
+    ) throws -> PreparedTransaction {
         // Never persisted here: the change address revealed by TxBuilder is only saved
         // once the transaction is actually broadcast (see `signAndBroadcast`).
         let (bdkWallet, _) = try loadBDKWallet(for: wallet)
@@ -277,7 +316,17 @@ struct BDKWalletService: WalletServiceProtocol {
         guard transaction.walletId == wallet.id else {
             throw WalletServiceError.staleTransaction
         }
+        return try await walletQueue.run(walletId: wallet.id) { operation in
+            try signAndBroadcastNow(transaction, from: wallet, operation: operation)
+        }
+    }
 
+    /// Signs, checks and broadcasts the reviewed transaction. Runs on the wallet's queue.
+    private func signAndBroadcastNow(
+        _ transaction: PreparedTransaction,
+        from wallet: Wallet,
+        operation: BDKWalletQueue.Operation
+    ) throws -> String {
         let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
         let psbt = try Psbt(psbtBase64: transaction.psbtBase64)
 
@@ -292,6 +341,9 @@ struct BDKWalletService: WalletServiceProtocol {
         }
         let tx = try psbt.extractTx()
         try Self.verify(tx, matches: transaction, in: bdkWallet)
+
+        // Last point at which giving up sends nothing.
+        try operation.checkCancellation()
 
         // Broadcast via Esplora (HTTP). ElectrumClient does not expose a broadcast
         // method in BDK Swift, so we always use the Esplora endpoint for broadcasting.
@@ -385,15 +437,16 @@ extension BDKWalletService {
         _ bdkWallet: BitcoinDevKit.Wallet,
         persister: Persister,
         walletId: UUID,
+        operation: BDKWalletQueue.Operation,
         onProgress: @escaping @Sendable (Double?) -> Void
     ) throws {
         if Self.needsFullScan(for: walletId) {
             Log.print.info("[BDK] Starting full scan for wallet \(walletId.uuidString)")
-            try performFullScan(bdkWallet, persister: persister, walletId: walletId, onProgress: onProgress)
+            try performFullScan(bdkWallet, persister: persister, walletId: walletId, operation: operation, onProgress: onProgress)
             Self.markFullScanCompleted(for: walletId)
         } else {
             Log.print.info("[BDK] Starting incremental sync for wallet \(walletId.uuidString)")
-            try performSync(bdkWallet, persister: persister, walletId: walletId, onProgress: onProgress)
+            try performSync(bdkWallet, persister: persister, walletId: walletId, operation: operation, onProgress: onProgress)
         }
     }
 
@@ -401,10 +454,12 @@ extension BDKWalletService {
     /// per-script progress to the console through `WalletFullScanScriptInspector`.
     /// Full scans report indeterminate progress (`nil`) since the total is unknown.
     /// Explicitly persists the update to SQLite so subsequent loads reflect the scan results.
+    /// Stops before applying the update when the operation was cancelled during the scan.
     func performFullScan(
         _ bdkWallet: BitcoinDevKit.Wallet,
         persister: Persister,
         walletId: UUID,
+        operation: BDKWalletQueue.Operation,
         onProgress: @escaping @Sendable (Double?) -> Void
     ) throws {
         let inspector = WalletFullScanScriptInspector { count in
@@ -429,6 +484,7 @@ extension BDKWalletService {
             update = try client.fullScan(request: request, stopGap: 20, batchSize: 5, fetchPrevTxouts: true)
         }
 
+        try operation.checkCancellation()
         try bdkWallet.applyUpdate(update: update)
         let persisted = try bdkWallet.persist(persister: persister)
         Log.print.info("[FullScan] Wallet \(walletId.uuidString): full scan completed. Persisted: \(persisted)")
@@ -438,10 +494,12 @@ extension BDKWalletService {
     /// already-revealed script pubkeys, reporting determinate progress (0.0–1.0)
     /// through `WalletSyncScriptInspector`.
     /// Explicitly persists the update to SQLite so subsequent loads reflect the sync results.
+    /// Stops before applying the update when the operation was cancelled during the sync.
     func performSync(
         _ bdkWallet: BitcoinDevKit.Wallet,
         persister: Persister,
         walletId: UUID,
+        operation: BDKWalletQueue.Operation,
         onProgress: @escaping @Sendable (Double?) -> Void
     ) throws {
         let inspector = WalletSyncScriptInspector { inspected, total in
@@ -464,6 +522,7 @@ extension BDKWalletService {
             update = try client.sync(request: request, batchSize: 5, fetchPrevTxouts: true)
         }
 
+        try operation.checkCancellation()
         try bdkWallet.applyUpdate(update: update)
         let persisted = try bdkWallet.persist(persister: persister)
         Log.print.info("[Sync] Wallet \(walletId.uuidString): incremental sync completed. Persisted: \(persisted)")
