@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 
 // MARK: - Models
 
@@ -26,6 +27,7 @@ struct NetworkStatusUiState {
 
 // MARK: - Protocol
 
+@MainActor
 protocol NetworkStatusViewModelProtocol: ObservableObject {
     var uiState: NetworkStatusUiState { get set }
     func checkConnectivity() async
@@ -33,6 +35,7 @@ protocol NetworkStatusViewModelProtocol: ObservableObject {
 
 // MARK: - ViewModel
 
+@MainActor
 final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
 
     @Published var uiState = NetworkStatusUiState()
@@ -46,7 +49,6 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
     // MARK: - Connectivity
 
     /// Pings every endpoint and updates its status individually.
-    @MainActor
     func checkConnectivity() async {
         // Reset all to checking
         for index in uiState.endpoints.indices {
@@ -55,10 +57,8 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
 
         await withTaskGroup(of: (Int, ConnectionStatus).self) { group in
             for (index, endpoint) in uiState.endpoints.enumerated() {
-                group.addTask { [weak self] in
-                    guard let self else { return (index, .disconnected) }
-                    let status = await self.ping(endpoint)
-                    return (index, status)
+                group.addTask {
+                    (index, await Self.ping(endpoint))
                 }
             }
 
@@ -97,7 +97,7 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
             )
         )
 
-        // Mempool Monitor (custom server from Local.xcconfig)
+        // Mempool Monitor push server (MEMPOOL_MONITOR_HOST in Configs/Debug|Release.xcconfig)
         if let host = Bundle.main.infoDictionary?["MempoolMonitorHost"] as? String,
            !host.isEmpty {
             let scheme = Bundle.main.infoDictionary?["MempoolMonitorScheme"] as? String ?? "http"
@@ -112,8 +112,8 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
         return endpoints
     }
 
-    /// Checks connectivity for a single endpoint.
-    private func ping(_ endpoint: NetworkEndpoint) async -> ConnectionStatus {
+    /// Checks connectivity for a single endpoint. Runs off the main actor.
+    private nonisolated static func ping(_ endpoint: NetworkEndpoint) async -> ConnectionStatus {
         if endpoint.url.hasPrefix("ssl://") {
             return await pingTCP(endpoint.url)
         } else {
@@ -122,7 +122,7 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
     }
 
     /// HTTP/HTTPS connectivity check via a lightweight HEAD request.
-    private func pingHTTP(_ urlString: String) async -> ConnectionStatus {
+    private nonisolated static func pingHTTP(_ urlString: String) async -> ConnectionStatus {
         guard let url = URL(string: urlString) else { return .disconnected }
 
         var request = URLRequest(url: url)
@@ -143,12 +143,13 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
     }
 
     /// TCP/TLS connectivity check for Electrum-style `ssl://host:port` endpoints.
-    private func pingTCP(_ urlString: String) async -> ConnectionStatus {
+    private nonisolated static func pingTCP(_ urlString: String) async -> ConnectionStatus {
         // Parse ssl://host:port
         let stripped = urlString.replacingOccurrences(of: "ssl://", with: "")
         let parts = stripped.split(separator: ":")
         guard parts.count == 2,
-              let port = UInt16(parts[1]) else {
+              let portNumber = UInt16(parts[1]),
+              let port = NWEndpoint.Port(rawValue: portNumber) else {
             return .disconnected
         }
         let host = String(parts[0])
@@ -156,26 +157,31 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
         return await withCheckedContinuation { continuation in
             let connection = NWConnection(
                 host: NWEndpoint.Host(host),
-                port: NWEndpoint.Port(rawValue: port)!,
+                port: port,
                 using: .tls
             )
 
             let queue = DispatchQueue(label: "network.status.tcp")
-            var resumed = false
+            // The state handler and the timeout can both finish the check; the lock
+            // makes sure only the first one resumes the continuation.
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            let finish: @Sendable (ConnectionStatus) -> Void = { status in
+                let isFirst = resumed.withLock { (alreadyResumed: inout Bool) -> Bool in
+                    guard !alreadyResumed else { return false }
+                    alreadyResumed = true
+                    return true
+                }
+                guard isFirst else { return }
+                connection.cancel()
+                continuation.resume(returning: status)
+            }
 
             connection.stateUpdateHandler = { state in
-                guard !resumed else { return }
                 switch state {
                 case .ready:
-                    resumed = true
-                    connection.cancel()
-                    continuation.resume(returning: .connected)
-
+                    finish(.connected)
                 case .failed, .cancelled:
-                    resumed = true
-                    connection.cancel()
-                    continuation.resume(returning: .disconnected)
-
+                    finish(.disconnected)
                 default:
                     break
                 }
@@ -185,10 +191,7 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
 
             // Timeout after 5 seconds
             queue.asyncAfter(deadline: .now() + 5) {
-                guard !resumed else { return }
-                resumed = true
-                connection.cancel()
-                continuation.resume(returning: .disconnected)
+                finish(.disconnected)
             }
         }
     }

@@ -6,13 +6,23 @@ import SwiftData
 /// Uses `@ModelActor` to ensure all `ModelContext` operations run
 /// on a dedicated serial executor, making it safe to call from any
 /// concurrency context.
+///
+/// The read and delete requirements are `nonisolated`: their `T.Type` argument is not
+/// `Sendable`, so it never enters the actor. Only the type name (`String`) and stored
+/// payloads (`Data`) cross the boundary, and decoding happens outside the actor.
 @ModelActor
 final actor SwiftDataStorable: PersistentStorable {
 
     // MARK: - Helpers
 
+    /// A stored payload and its identifier, handed out of the actor for decoding.
+    private struct StoredPayload: Sendable {
+        let identifier: String
+        let payload: Data
+    }
+
     /// Returns the type name string used to partition items in the store.
-    private func typeName<T>(for type: T.Type) -> String {
+    private nonisolated func typeName<T>(for type: T.Type) -> String {
         String(describing: type)
     }
 
@@ -62,26 +72,20 @@ final actor SwiftDataStorable: PersistentStorable {
 
     // MARK: - Read
 
-    func fetch<T: Codable>(_ type: T.Type, id: String) throws -> T? {
-        let name = typeName(for: type)
-        let fetchDescriptor = descriptor(typeName: name, identifier: id)
-
-        guard let item = try modelContext.fetch(fetchDescriptor).first else {
+    nonisolated func fetch<T: Codable>(_ type: T.Type, id: String) async throws -> T? {
+        guard let payload = try await payload(typeName: typeName(for: type), identifier: id) else {
             return nil
         }
 
-        guard let decoded = try? JSONDecoder().decode(T.self, from: item.payload) else {
+        guard let decoded = try? JSONDecoder().decode(T.self, from: payload) else {
             throw PersistentStorableError.decodingFailed
         }
 
         return decoded
     }
 
-    func fetchAll<T: Codable>(_ type: T.Type) throws -> [T] {
-        let name = typeName(for: type)
-        let fetchDescriptor = descriptor(typeName: name)
-
-        let items = try modelContext.fetch(fetchDescriptor)
+    nonisolated func fetchAll<T: Codable>(_ type: T.Type) async throws -> [T] {
+        let items = try await payloads(typeName: typeName(for: type))
 
         return items.compactMap { item in
             do {
@@ -95,21 +99,35 @@ final actor SwiftDataStorable: PersistentStorable {
 
     // MARK: - Delete
 
-    func delete<T: Codable>(_ type: T.Type, id: String) throws {
-        let name = typeName(for: type)
-        let fetchDescriptor = descriptor(typeName: name, identifier: id)
+    nonisolated func delete<T: Codable>(_ type: T.Type, id: String) async throws {
+        try await deleteItem(typeName: typeName(for: type), identifier: id)
+    }
 
-        if let item = try modelContext.fetch(fetchDescriptor).first {
+    nonisolated func deleteAll<T: Codable>(_ type: T.Type) async throws {
+        try await deleteItems(typeName: typeName(for: type))
+    }
+
+    // MARK: - Actor-isolated storage access
+
+    private func payload(typeName name: String, identifier: String) throws -> Data? {
+        try modelContext.fetch(descriptor(typeName: name, identifier: identifier)).first?.payload
+    }
+
+    private func payloads(typeName name: String) throws -> [StoredPayload] {
+        try modelContext.fetch(descriptor(typeName: name)).map {
+            StoredPayload(identifier: $0.identifier, payload: $0.payload)
+        }
+    }
+
+    private func deleteItem(typeName name: String, identifier: String) throws {
+        if let item = try modelContext.fetch(descriptor(typeName: name, identifier: identifier)).first {
             modelContext.delete(item)
             try modelContext.save()
         }
     }
 
-    func deleteAll<T: Codable>(_ type: T.Type) throws {
-        let name = typeName(for: type)
-        let fetchDescriptor = descriptor(typeName: name)
-
-        let items = try modelContext.fetch(fetchDescriptor)
+    private func deleteItems(typeName name: String) throws {
+        let items = try modelContext.fetch(descriptor(typeName: name))
         for item in items {
             modelContext.delete(item)
         }

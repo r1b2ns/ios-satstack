@@ -235,11 +235,14 @@ final class SettingsViewModel: SettingsViewModelProtocol {
     private let tokenManager: APNsTokenManager
     private var cancellables = Set<AnyCancellable>()
 
+    /// - Parameter tokenManager: Defaults to `APNsTokenManager.shared`, resolved inside the
+    ///   main-actor initializer (a default argument would be evaluated outside it).
     @MainActor
     init(
         uiState: SettingsUiState = .init(),
-        tokenManager: APNsTokenManager = .shared
+        tokenManager: APNsTokenManager? = nil
     ) {
+        let tokenManager = tokenManager ?? .shared
         self.uiState = uiState
         self.tokenManager = tokenManager
         self.uiState.hasAPNsToken = tokenManager.hasToken
