@@ -1745,6 +1745,17 @@
         }
       }
     },
+    "Some words don't match your seed phrase. Check your backup and try again." : {
+      "comment" : "SeedVerificationView — error when an entered word is wrong",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algumas palavras não correspondem à sua frase semente. Confira seu backup e tente novamente."
+          }
+        }
+      }
+    },
     "Speed" : {
       "comment" : "ReviewTransactionView — fee speed row label",
       "extractionState" : "stale",
@@ -2041,6 +2052,17 @@
         }
       }
     },
+    "To make sure your backup is correct, enter these words from your seed phrase." : {
+      "comment" : "SeedVerificationView — instructions above the requested words",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para garantir que seu backup está correto, digite estas palavras da sua frase semente."
+          }
+        }
+      }
+    },
     "Total" : {
       "comment" : "ReviewTransactionView — total cost card title",
       "extractionState" : "stale",
@@ -2183,6 +2205,28 @@
         }
       }
     },
+    "Verify" : {
+      "comment" : "SeedVerificationView — button that checks the entered words",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar"
+          }
+        }
+      }
+    },
+    "Verify Seed Phrase" : {
+      "comment" : "SeedVerificationView — navigation title of the post-creation seed phrase check",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar Frase Semente"
+          }
+        }
+      }
+    },
     "View the source code" : {
       "comment" : "SettingsView — Project on GitHub row subtitle",
       "localizations" : {
@@ -2294,6 +2338,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Por que as taxas mudam?"
+          }
+        }
+      }
+    },
+    "Word" : {
+      "comment" : "SeedVerificationView — placeholder of a word text field",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palavra"
+          }
+        }
+      }
+    },
+    "Word #%lld" : {
+      "comment" : "SeedVerificationView — label of a requested word; %lld = its 1-based position in the seed phrase",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palavra nº %lld"
           }
         }
       }

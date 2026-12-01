@@ -7,7 +7,8 @@ import SwiftUI
 /// Navigation:
 /// - Initial list  → **Create**, **Import**, **SatsCard** (Bitcoin section)
 ///                 → **Lightning Wallet** (Lightning section)
-/// - Create        → `SeedPhraseView` — wallet saved after user confirms
+/// - Create        → `SeedPhraseView` → `SeedVerificationView` — wallet saved only after
+///                   the user re-enters three random words of the seed phrase
 /// - Import        → `ImportWalletView` — BIP-39 phrase entry
 /// - SatsCard      → `SatsCardView` — NFC-based SatsCard flow
 /// - Lightning     → `LightningWalletView` — Lightning wallet placeholder
@@ -16,6 +17,7 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
     @ObservedObject var viewModel: ViewModel
 
     @State private var showSeedPhrase = false
+    @State private var showSeedVerification = false
     @State private var showImport = false
     @State private var showSatsCard = false
     @State private var showLightning = false
@@ -36,7 +38,13 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
                 .navigationDestination(isPresented: $showSeedPhrase) {
                     if let result = creationResult {
                         SeedPhraseView(words: result.words) {
-                            viewModel.addWallet(result.wallet)
+                            showSeedVerification = true
+                        }
+                        .navigationDestination(isPresented: $showSeedVerification) {
+                            // The wallet only becomes usable once the backup is proven.
+                            SeedVerificationView(verification: result.verification) {
+                                viewModel.addWallet(result.wallet)
+                            }
                         }
                     }
                 }
@@ -144,7 +152,11 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
         do {
             let result = try await viewModel.createWallet()
             if case .seedPhrase(let words) = result.backup.kind {
-                creationResult = CreationResult(words: words, wallet: result.wallet)
+                creationResult = CreationResult(
+                    words: words,
+                    wallet: result.wallet,
+                    verification: SeedPhraseVerification(words: words)
+                )
                 showSeedPhrase = true
             }
         } catch {
@@ -191,4 +203,6 @@ private enum BitcoinOption: CaseIterable {
 private struct CreationResult {
     let words: [String]
     let wallet: Wallet
+    /// Created once per wallet so the asked positions stay stable across re-renders.
+    let verification: SeedPhraseVerification
 }
