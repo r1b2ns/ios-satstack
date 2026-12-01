@@ -80,7 +80,11 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                     buildSettingsSheet()
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingReceiveSheet) {
-                    ReceiveAddressSheet(address: viewModel.uiState.receiveAddress)
+                    ReceiveAddressSheet(
+                        address: viewModel.uiState.receiveAddress,
+                        errorMessage: viewModel.uiState.receiveAddressErrorMessage,
+                        onRetry: { viewModel.showReceiveAddress() }
+                    )
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingImportSheet) {
                     buildReimportSheet()

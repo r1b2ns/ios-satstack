@@ -14,6 +14,12 @@ final class SpyWalletService: WalletServiceProtocol {
     /// Value returned (or error thrown) by `importWallet`. `nil` delegates to `MockWalletService`.
     var importResult: Result<Wallet, Error>?
 
+    /// Value returned (or error thrown) by `createNewWallet`. `nil` delegates to `MockWalletService`.
+    var createResult: Result<WalletCreationResult, Error>?
+
+    /// Value returned (or error thrown) by `getReceiveAddress`. `nil` delegates to `MockWalletService`.
+    var receiveAddressResult: Result<String, Error>?
+
     /// Value returned (or error thrown) by `prepareTransaction`.
     /// `nil` builds a 141 vB transaction paying exactly the requested rate.
     var prepareResult: Result<PreparedTransaction, Error>?
@@ -47,7 +53,10 @@ final class SpyWalletService: WalletServiceProtocol {
     // MARK: - WalletServiceProtocol
 
     func createNewWallet() async throws -> WalletCreationResult {
-        try await mock.createNewWallet()
+        if let createResult {
+            return try createResult.get()
+        }
+        return try await mock.createNewWallet()
     }
 
     func importWallet(from source: WalletImportSource) async throws -> Wallet {
@@ -75,7 +84,10 @@ final class SpyWalletService: WalletServiceProtocol {
     }
 
     func getReceiveAddress(for wallet: Wallet) async throws -> String {
-        try await mock.getReceiveAddress(for: wallet)
+        if let receiveAddressResult {
+            return try receiveAddressResult.get()
+        }
+        return try await mock.getReceiveAddress(for: wallet)
     }
 
     func prepareTransaction(

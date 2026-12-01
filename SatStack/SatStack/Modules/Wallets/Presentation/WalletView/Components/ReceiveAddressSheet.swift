@@ -5,10 +5,19 @@ import SwiftUI
 
 /// Sheet that displays the wallet's receive address as a QR code
 /// with a copyable text label underneath.
+///
+/// While the address loads it shows a spinner; if loading fails it shows the error
+/// with Try Again and Close.
 struct ReceiveAddressSheet: View {
 
     /// The Bitcoin address to display, or `nil` while still loading.
     let address: String?
+
+    /// Why the address could not be loaded, or `nil`.
+    var errorMessage: String? = nil
+
+    /// Called by Try Again in the error state.
+    var onRetry: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
     @State private var showCopiedFeedback = false
@@ -35,6 +44,8 @@ struct ReceiveAddressSheet: View {
                 Spacer()
             }
             .padding(.horizontal, 20)
+        } else if let errorMessage {
+            buildErrorState(message: errorMessage)
         } else {
             buildLoadingState()
         }
@@ -77,6 +88,20 @@ struct ReceiveAddressSheet: View {
         .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Error
+
+    private func buildErrorState(message: String) -> some View {
+        ContentUnavailableView {
+            Label("Couldn't Get an Address", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Try Again", action: onRetry)
+                .buttonStyle(.borderedProminent)
+            Button("Close") { dismiss() }
+        }
     }
 
     // MARK: - Loading

@@ -141,7 +141,8 @@ protocol WalletsViewModelProtocol: ObservableObject {
 
     /// Generates a new BIP-39 wallet via the service. Caller must show the seed
     /// phrase and then call `addWallet(_:)` on confirm.
-    func createWallet() async throws -> WalletCreationResult
+    /// - Returns: `nil` on failure, with `uiState.walletCreationErrorMessage` explaining why.
+    func createWallet() async -> WalletCreationResult?
 
     /// Detects the input type (seed phrase, xpub, or Bitcoin address), validates
     /// it with the wallet service, checks for duplicates, and persists — all in one step.
@@ -159,7 +160,8 @@ protocol WalletsViewModelProtocol: ObservableObject {
     func forceFullScan()
 
     /// Gets the next unused receive address for the selected wallet and presents
-    /// the receive sheet with a QR code.
+    /// the receive sheet with a QR code. On failure the sheet shows
+    /// `uiState.receiveAddressErrorMessage`; calling this again retries.
     func showReceiveAddress()
 
     /// Presents the send-bitcoin sheet for the currently selected wallet.
@@ -215,6 +217,10 @@ struct WalletsUiState {
     /// The derived receive address for the selected wallet, or `nil` while loading.
     var receiveAddress: String? = nil
 
+    /// Non-nil when the receive address could not be derived. The receive sheet then
+    /// shows it with Try Again and Close instead of loading forever.
+    var receiveAddressErrorMessage: String? = nil
+
     /// Controls whether the send-bitcoin sheet is presented.
     var isPresentingSendSheet: Bool = false
 
@@ -262,6 +268,15 @@ struct WalletsUiState {
     var isPresentingAddWalletError: Bool {
         get { addWalletErrorMessage != nil }
         set { if !newValue { addWalletErrorMessage = nil } }
+    }
+
+    /// Non-nil when generating a new wallet failed.
+    var walletCreationErrorMessage: String? = nil
+
+    /// Controls whether the wallet-creation error alert is presented.
+    var isPresentingWalletCreationError: Bool {
+        get { walletCreationErrorMessage != nil }
+        set { if !newValue { walletCreationErrorMessage = nil } }
     }
 }
 
@@ -525,10 +540,16 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     }
 
     @MainActor
-    func createWallet() async throws -> WalletCreationResult {
-        var result = try await walletLifecycleService.createNewWallet()
-        result.wallet.name = String(localized: "My Wallet \(uiState.wallets.count + 1)")
-        return result
+    func createWallet() async -> WalletCreationResult? {
+        do {
+            var result = try await walletLifecycleService.createNewWallet()
+            result.wallet.name = String(localized: "My Wallet \(uiState.wallets.count + 1)")
+            return result
+        } catch {
+            Log.print.error("Wallet creation failed: \(error.localizedDescription)")
+            uiState.walletCreationErrorMessage = String(localized: "A new wallet could not be created. \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// Prefixes of the extended public keys accepted for watch-only import.
@@ -676,6 +697,7 @@ extension WalletsViewModel {
               let wallet = uiState.wallets.first(where: { $0.id == id }) else { return }
 
         uiState.receiveAddress = nil
+        uiState.receiveAddressErrorMessage = nil
         uiState.isPresentingReceiveSheet = true
 
         // Address wallets already have the receive address as their descriptor.
@@ -690,6 +712,7 @@ extension WalletsViewModel {
                 self.uiState.receiveAddress = address
             } catch {
                 Log.print.error("Failed to get receive address: \(error.localizedDescription)")
+                self.uiState.receiveAddressErrorMessage = error.localizedDescription
             }
         }
     }

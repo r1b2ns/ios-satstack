@@ -85,6 +85,14 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
             }
         }
         .listStyle(.insetGrouped)
+        .alert("Couldn't Create Wallet", isPresented: $viewModel.uiState.isPresentingWalletCreationError) {
+            Button("Try Again") {
+                Task { await createWallet() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(viewModel.uiState.walletCreationErrorMessage ?? "")
+        }
     }
 
     private func buildBitcoinRow(_ option: BitcoinOption) -> some View {
@@ -151,21 +159,17 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
         }
     }
 
+    /// Failures are surfaced by the view model through `uiState.walletCreationErrorMessage`.
     @MainActor
     private func createWallet() async {
         isCreating = true
-        do {
-            let result = try await viewModel.createWallet()
-            if case .seedPhrase(let words) = result.backup.kind {
-                creationResult = CreationResult(
-                    words: words,
-                    wallet: result.wallet,
-                    verification: SeedPhraseVerification(words: words)
-                )
-                showSeedPhrase = true
-            }
-        } catch {
-            Log.print.error("Wallet creation failed: \(error.localizedDescription)")
+        if let result = await viewModel.createWallet(), case .seedPhrase(let words) = result.backup.kind {
+            creationResult = CreationResult(
+                words: words,
+                wallet: result.wallet,
+                verification: SeedPhraseVerification(words: words)
+            )
+            showSeedPhrase = true
         }
         isCreating = false
     }
