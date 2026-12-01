@@ -83,8 +83,8 @@ struct BDKWalletService: WalletServiceProtocol {
     func importWallet(from source: WalletImportSource) async throws -> Wallet {
         switch source {
         case .seedPhrase(let words):
-            let phrase = words.joined(separator: " ")
-            let mnemonic = try Mnemonic.fromString(mnemonic: phrase)
+            let phrase = WalletImportSource.seedWords(from: words.joined(separator: " ")).joined(separator: " ")
+            let mnemonic = try Self.parseMnemonic(phrase)
             let walletId = UUID()
 
             let secretKey = DescriptorSecretKey(network: BDKNetworkConfig.network, mnemonic: mnemonic, password: nil)
@@ -105,10 +105,7 @@ struct BDKWalletService: WalletServiceProtocol {
             return Wallet(id: walletId, name: "Imported Wallet", theme: .bitcoin, balanceBTC: 0.0, mnemonicPhrase: phrase)
 
         case .address(let address):
-            let validPrefixes = ["bc1", "tb1", "1", "3"]
-            guard validPrefixes.contains(where: { address.hasPrefix($0) }) else {
-                throw WalletServiceError.invalidImportSource("'\(address)' does not look like a valid Bitcoin address.")
-            }
+            try Self.validateAddress(address)
             let walletId = UUID()
             // Address wallets use the `addr()` descriptor which does not support
             // BDK's `startFullScan()`. Mark the full scan as already completed so
@@ -117,11 +114,8 @@ struct BDKWalletService: WalletServiceProtocol {
             return Wallet(id: walletId, name: "Watch-only", theme: .watchOnly, balanceBTC: 0.0, descriptor: address)
 
         case .xpub(let key, let requestedScriptType):
-            let validPrefixes = ["xpub", "ypub", "zpub", "tpub", "upub", "vpub"]
-            guard validPrefixes.contains(where: { key.hasPrefix($0) }) else {
-                throw WalletServiceError.invalidImportSource("'\(key.prefix(8))…' is not a recognised extended public key prefix.")
-            }
             let scriptType = XpubScriptType.implied(byKey: key) ?? requestedScriptType
+            try Self.validateExtendedKey(key, scriptType: scriptType)
             return Wallet(
                 id: UUID(),
                 name: "Watch-only",
@@ -321,6 +315,63 @@ struct BDKWalletService: WalletServiceProtocol {
         }
         let words = phrase.components(separatedBy: " ")
         return WalletBackup(walletId: wallet.id, kind: .seedPhrase(words))
+    }
+}
+
+// MARK: - Import validation
+
+extension BDKWalletService {
+
+    /// Parses a normalised seed phrase with BDK, turning failures into a precise
+    /// `WalletImportError`.
+    static func parseMnemonic(_ phrase: String) throws -> Mnemonic {
+        do {
+            return try Mnemonic.fromString(mnemonic: phrase)
+        } catch Bip39Error.BadWordCount(let wordCount) {
+            throw WalletImportError.seedWordCount(Int(wordCount))
+        } catch Bip39Error.UnknownWord(let index) {
+            throw WalletImportError.unknownSeedWord(position: Int(index) + 1)
+        } catch Bip39Error.InvalidChecksum {
+            throw WalletImportError.invalidSeedChecksum
+        } catch {
+            throw WalletImportError.invalidSeedPhrase
+        }
+    }
+
+    /// Checks with BDK that `address` is a valid address on `BDKNetworkConfig.network`.
+    static func validateAddress(_ address: String) throws {
+        do {
+            _ = try Address(address: address, network: BDKNetworkConfig.network)
+        } catch AddressParseError.NetworkValidation {
+            throw WalletImportError.addressForOtherNetwork
+        } catch {
+            throw WalletImportError.invalidAddress
+        }
+    }
+
+    /// Checks that `key` is an extended public key for `BDKNetworkConfig.network` from
+    /// which BDK can build the wallet's descriptors for `scriptType`.
+    static func validateExtendedKey(_ key: String, scriptType: XpubScriptType) throws {
+        let isMainnetKey = ["xpub", "ypub", "zpub"].contains { key.hasPrefix($0) }
+        let isTestKey = ["tpub", "upub", "vpub"].contains { key.hasPrefix($0) }
+        guard isMainnetKey || isTestKey else {
+            throw WalletImportError.invalidExtendedKey
+        }
+        guard isMainnetKey == (BDKNetworkConfig.network == .bitcoin) else {
+            throw WalletImportError.extendedKeyForOtherNetwork
+        }
+
+        let standardKey = convertToStandardKey(key)
+        do {
+            for branch in [0, 1] {
+                _ = try Descriptor(
+                    descriptor: scriptType.descriptor(forStandardKey: standardKey, branch: branch),
+                    network: BDKNetworkConfig.network
+                )
+            }
+        } catch {
+            throw WalletImportError.invalidExtendedKey
+        }
     }
 }
 

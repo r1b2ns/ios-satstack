@@ -572,7 +572,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
             }
             source = .address(trimmed)
         } else {
-            let words = trimmed.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+            let words = WalletImportSource.seedWords(from: trimmed)
             let phrase = words.joined(separator: " ")
             guard !uiState.wallets.contains(where: { $0.mnemonicPhrase == phrase }) else {
                 throw WalletServiceError.invalidImportSource(String(localized: "This seed phrase is already imported."))

@@ -26,6 +26,69 @@ enum WalletImportSource {
     case privateKey(String)
 }
 
+extension WalletImportSource {
+
+    /// Splits a seed phrase into normalised BIP-39 words: lowercased, with any run of
+    /// spaces, tabs or newlines treated as a single separator.
+    static func seedWords(from input: String) -> [String] {
+        input.lowercased()
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+    }
+}
+
+// MARK: - WalletImportError
+
+/// Why an import input was rejected. Each case names the exact problem so the import
+/// screen can tell the user what to fix.
+enum WalletImportError: LocalizedError, Equatable {
+
+    /// Not a Bitcoin address BDK can parse.
+    case invalidAddress
+
+    /// A valid address for another network (e.g. `tb1…` while the app uses mainnet).
+    case addressForOtherNetwork
+
+    /// Not an extended public key BDK can turn into the wallet's descriptors.
+    case invalidExtendedKey
+
+    /// An extended public key for another network (e.g. `tpub`/`vpub` on mainnet).
+    case extendedKeyForOtherNetwork
+
+    /// The seed phrase has a word count BIP-39 does not allow.
+    case seedWordCount(Int)
+
+    /// The word at `position` (1-based) is not in the BIP-39 English word list.
+    case unknownSeedWord(position: Int)
+
+    /// Every word is valid but the checksum does not match (wrong word or order).
+    case invalidSeedChecksum
+
+    /// Any other seed phrase problem.
+    case invalidSeedPhrase
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidAddress:
+            return String(localized: "This is not a valid Bitcoin address. Check that it was copied completely.")
+        case .addressForOtherNetwork:
+            return String(localized: "This address belongs to another Bitcoin network. This app uses \(NetworkConfig.networkName).")
+        case .invalidExtendedKey:
+            return String(localized: "This is not a valid extended public key. Check that it was copied completely.")
+        case .extendedKeyForOtherNetwork:
+            return String(localized: "This extended public key belongs to another Bitcoin network. This app uses \(NetworkConfig.networkName).")
+        case .seedWordCount(let count):
+            return String(localized: "A seed phrase has 12, 15, 18, 21 or 24 words, but this one has \(count).")
+        case .unknownSeedWord(let position):
+            return String(localized: "Word \(position) is not a valid seed phrase word. Check its spelling.")
+        case .invalidSeedChecksum:
+            return String(localized: "These words are not a valid seed phrase. Check that every word is correct and in the right order.")
+        case .invalidSeedPhrase:
+            return String(localized: "This is not a valid seed phrase.")
+        }
+    }
+}
+
 // MARK: - WalletBackupKind
 
 /// The type of backup data available for a wallet.
@@ -138,7 +201,7 @@ enum WalletServiceError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidImportSource(let reason): return "Invalid import source: \(reason)"
+        case .invalidImportSource(let reason): return reason
         case .backupUnavailable:               return "No backup is available for this wallet."
         case .broadcastFailed(let reason):     return "Broadcast failed: \(reason)"
         case .insufficientFunds(let needed, let available):

@@ -109,4 +109,36 @@ final class WalletsViewModelImportTests: XCTestCase {
 
         XCTAssertEqual(sut.uiState.importScriptType, .importDefault)
     }
+
+    // MARK: - Seed phrases
+
+    private let phrase = "abandon ability able about above absent absorb abstract absurd abuse access accident"
+
+    func test_importSeedPhrase_passesNormalizedWords() async throws {
+        let sut = try await makeSUT()
+        service.importResult = .success(
+            Wallet(id: UUID(), name: "Imported Wallet", theme: .bitcoin, balanceBTC: 0, mnemonicPhrase: phrase)
+        )
+
+        try await sut.importWallet(input: "  ABANDON Ability\n\nable  about above absent absorb abstract absurd abuse access accident ")
+
+        guard service.importSources.count == 1, case .seedPhrase(let words) = service.importSources[0] else {
+            return XCTFail("Expected a seed phrase import")
+        }
+        XCTAssertEqual(words.joined(separator: " "), phrase)
+    }
+
+    func test_importSeedPhrase_alreadyImportedInOtherCase_isRejected() async throws {
+        let sut = try await makeSUT()
+        sut.uiState.wallets = [
+            Wallet(id: UUID(), name: "Savings", theme: .bitcoin, balanceBTC: 0, mnemonicPhrase: phrase)
+        ]
+
+        do {
+            try await sut.importWallet(input: phrase.uppercased())
+            XCTFail("Expected a duplicate error")
+        } catch {
+            XCTAssertTrue(service.importSources.isEmpty)
+        }
+    }
 }
