@@ -19,6 +19,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // Register the background processing task for wallet synchronisation.
         BackgroundSyncManager.shared.registerBackgroundTask()
 
+        // Resume push-token observation for transaction Live Activities that are
+        // still on the Lock Screen from a previous launch.
+        LiveActivityManager.shared.resumeExistingActivities()
+
         // Set up the notification center
         UNUserNotificationCenter.current().delegate = self
 

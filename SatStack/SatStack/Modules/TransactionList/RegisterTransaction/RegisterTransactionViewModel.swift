@@ -33,14 +33,14 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
 
     private let tokenManager: APNsTokenManager
     private let api: MempoolMonitorAPIProtocol
-    private let liveActivityManager: LiveActivityManager
+    private let liveActivityManager: any LiveActivityManaging
     private let storage: PersistentStorable
 
     init(
         uiState: RegisterTransactionUiState = .init(),
         tokenManager: APNsTokenManager,
         api: MempoolMonitorAPIProtocol,
-        liveActivityManager: LiveActivityManager,
+        liveActivityManager: any LiveActivityManaging,
         storage: PersistentStorable
     ) {
         self.uiState = uiState
@@ -55,7 +55,7 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
         self.init(
             tokenManager: .shared,
             api: MempoolMonitorAPI.shared,
-            liveActivityManager: LiveActivityManager(),
+            liveActivityManager: LiveActivityManager.shared,
             storage: SwiftDataStorable.shared
         )
     }
@@ -128,7 +128,7 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
             uiState.errorMessage = (error as? HTTPError)?.localizedDescription
                 ?? error.localizedDescription
             uiState.isShowingError = true
-            await liveActivityManager.end()
+            await liveActivityManager.end(txId: cleanTxid)
         }
     }
 }

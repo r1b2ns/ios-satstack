@@ -132,24 +132,30 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     private let walletService: WalletServiceProtocol
     private let api: MempoolSpaceAPIProtocol
     private let monitorAPI: MempoolMonitorAPIProtocol
-    private let liveActivityManager: LiveActivityManager
+    private let liveActivityManager: any LiveActivityManaging
 
     /// Average transaction size in virtual bytes for a typical
     /// single-input, two-output (P2WPKH) transaction.
     private let estimatedTxSizeVB: Int = 140
 
+    /// `@MainActor` because it falls back to the main-actor-isolated `LiveActivityManager.shared`.
+    @MainActor
     init(
         wallet: Wallet,
         walletService: WalletServiceProtocol = WalletSyncManager.makeWalletService(),
         api: MempoolSpaceAPIProtocol = MempoolSpaceAPI.shared,
         monitorAPI: MempoolMonitorAPIProtocol = MempoolMonitorAPI.shared,
-        liveActivityManager: LiveActivityManager = LiveActivityManager()
+        liveActivityManager: (any LiveActivityManaging)? = nil
     ) {
         self.wallet = wallet
         self.walletService = walletService
         self.api = api
         self.monitorAPI = monitorAPI
-        self.liveActivityManager = liveActivityManager
+        if let liveActivityManager {
+            self.liveActivityManager = liveActivityManager
+        } else {
+            self.liveActivityManager = LiveActivityManager.shared
+        }
     }
 
     // MARK: - Fee loading
@@ -309,6 +315,8 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
             Log.print.info("[SendBitcoin] Monitoring started for txId: \(txId)")
         } catch {
             Log.print.error("[SendBitcoin] Failed to start monitoring: \(error.localizedDescription)")
+            // Nothing will push updates to it — don't leave it stuck on the Lock Screen.
+            await liveActivityManager.end(txId: txId)
         }
     }
 
