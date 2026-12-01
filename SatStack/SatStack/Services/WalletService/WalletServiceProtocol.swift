@@ -289,8 +289,9 @@ protocol WalletServiceProtocol {
     /// Retrieves the backup data for the given wallet.
     ///
     /// For HD wallets this returns the seed phrase. For watch-only wallets
-    /// this returns the address or xpub descriptor. Callers should display
-    /// seed phrase words in a secure, screenshot-blocked surface.
+    /// this returns the address or xpub descriptor. Callers must display seed
+    /// phrase words behind `seedPhrasePrivacyShield()`, which hides them from the
+    /// app-switcher snapshot and while the screen is recorded or shared.
     ///
     /// - Parameter wallet: The wallet whose backup should be retrieved.
     /// - Returns: A `WalletBackup` with the appropriate `WalletBackupKind`.

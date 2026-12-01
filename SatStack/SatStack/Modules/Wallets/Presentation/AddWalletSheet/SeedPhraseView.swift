@@ -31,6 +31,7 @@ struct SeedPhraseView: View {
         .navigationTitle("Seed Phrase")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(showConfirmButton)
+        .seedPhrasePrivacyShield()
     }
 
     // MARK: - Builders

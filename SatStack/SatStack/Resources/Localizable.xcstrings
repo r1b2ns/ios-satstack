@@ -982,6 +982,17 @@
         }
       }
     },
+    "It is hidden while the app is in the background or the screen is being recorded or shared." : {
+      "comment" : "SeedPhrasePrivacyShield — explanation under the cover title",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ela fica oculta enquanto o app está em segundo plano ou a tela está sendo gravada ou compartilhada."
+          }
+        }
+      }
+    },
     "Japanese Yen" : {
       "comment" : "SettingsViewModel — fiat currency display name",
       "localizations" : {
@@ -1652,6 +1663,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Frase Semente"
+          }
+        }
+      }
+    },
+    "Seed phrase hidden" : {
+      "comment" : "SeedPhrasePrivacyShield — title of the cover shown over seed phrase screens",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frase semente oculta"
           }
         }
       }

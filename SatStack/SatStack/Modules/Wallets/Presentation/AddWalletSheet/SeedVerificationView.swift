@@ -35,6 +35,7 @@ struct SeedVerificationView: View {
         }
         .navigationTitle("Verify Seed Phrase")
         .navigationBarTitleDisplayMode(.inline)
+        .seedPhrasePrivacyShield()
         .onAppear { focusedField = 0 }
     }
 

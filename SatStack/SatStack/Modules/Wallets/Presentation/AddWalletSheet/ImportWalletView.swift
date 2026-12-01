@@ -33,6 +33,8 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
         .onTapGesture { isInputFocused = false }
         .navigationTitle("Import Wallet")
         .navigationBarTitleDisplayMode(.inline)
+        // The field may hold a typed or pasted seed phrase.
+        .seedPhrasePrivacyShield()
         .onAppear { checkClipboard() }
     }
 
