@@ -24,7 +24,8 @@ struct MockWalletService: WalletServiceProtocol {
             id: UUID(),
             name: "New Wallet",
             theme: .bitcoin,
-            balanceBTC: 0.0
+            balanceBTC: 0.0,
+            mnemonicPhrase: MockWalletService.mockSeedPhrase.joined(separator: " ")
         )
         let backup = WalletBackup(
             walletId: wallet.id,
@@ -55,7 +56,8 @@ struct MockWalletService: WalletServiceProtocol {
                 id: UUID(),
                 name: "Imported HD Wallet",
                 theme: .bitcoin,
-                balanceBTC: 0.42100000
+                balanceBTC: 0.42100000,
+                mnemonicPhrase: words.joined(separator: " ")
             )
 
         case .address(let address):
@@ -68,7 +70,8 @@ struct MockWalletService: WalletServiceProtocol {
                 id: UUID(),
                 name: "Watch-only Address",
                 theme: .watchOnly,
-                balanceBTC: 0.0
+                balanceBTC: 0.0,
+                descriptor: address
             )
 
         case .xpub(let key):
@@ -81,7 +84,8 @@ struct MockWalletService: WalletServiceProtocol {
                 id: UUID(),
                 name: "Watch-only xpub",
                 theme: .watchOnly,
-                balanceBTC: 1.00000000
+                balanceBTC: 1.00000000,
+                descriptor: key
             )
 
         case .privateKey(let wif):

@@ -61,6 +61,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
     private let headerHeight: CGFloat = 68
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showNotificationPermission = false
 
     var body: some View {
@@ -80,6 +81,9 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingReceiveSheet) {
                     ReceiveAddressSheet(address: viewModel.uiState.receiveAddress)
+                }
+                .sheet(isPresented: $viewModel.uiState.isPresentingImportSheet) {
+                    buildReimportSheet()
                 }
                 .sheet(isPresented: $viewModel.uiState.isPresentingSendSheet) {
                     if let wallet = selectedWallet {
@@ -102,6 +106,12 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                     Button("OK", role: .cancel) { }
                 } message: {
                     Text(viewModel.uiState.syncErrorMessage ?? "An unknown error occurred.")
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    // Keys that could not be read while the device was locked are retried.
+                    if phase == .active {
+                        Task { await viewModel.reloadUnavailableWalletKeys() }
+                    }
                 }
         }
     }
@@ -210,14 +220,21 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
     private func buildDetailView(wallet: Wallet) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                buildFullScanTip()
+                if let issue = viewModel.uiState.walletKeyIssues[wallet.id] {
+                    buildKeyIssueBanner(issue)
+                } else {
+                    buildFullScanTip()
+                }
                 buildSelectedCard(wallet: wallet)
                 buildTransactionList()
             }
             .padding(.top, 8)
         }
         .safeAreaInset(edge: .bottom) {
-            buildActionBar(isWatchOnly: wallet.mnemonicPhrase == nil)
+            buildActionBar(
+                isWatchOnly: wallet.mnemonicPhrase == nil,
+                hasKeys: viewModel.uiState.walletKeyIssues[wallet.id] == nil
+            )
         }
         .toolbar(.hidden, for: .tabBar)
     }
@@ -260,13 +277,43 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         .padding(.bottom, 8)
     }
 
+    // MARK: - Missing keys banner
+
+    /// Explains why a wallet whose keys are not loaded can't be used, with the way out.
+    private func buildKeyIssueBanner(_ issue: WalletKeyIssue) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(issue.message, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+
+            switch issue {
+            case .missing:
+                Button("Re-import Wallet") {
+                    viewModel.showReimportWallet()
+                }
+                .buttonStyle(.borderedProminent)
+            case .unavailable:
+                Button("Try Again") {
+                    Task { await viewModel.reloadUnavailableWalletKeys() }
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.15))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+
     // MARK: - Bitcoin action bar
 
-    private func buildActionBar(isWatchOnly: Bool) -> some View {
+    private func buildActionBar(isWatchOnly: Bool, hasKeys: Bool) -> some View {
         let hasTransactions = !viewModel.uiState.transactions.isEmpty
         let isSyncing = selectedWalletSyncState.isBusy
         return HStack(spacing: 12) {
-            buildActionButton(title: "Receive", icon: "arrow.down.circle.fill", disabled: false) {
+            buildActionButton(title: "Receive", icon: "arrow.down.circle.fill", disabled: !hasKeys) {
                 viewModel.showReceiveAddress()
             }
             if !isWatchOnly {
@@ -366,6 +413,13 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
 
     private func buildAddSheet() -> some View {
         AddWalletSheetView(viewModel: viewModel)
+    }
+
+    /// The import screen on its own, used to re-import a wallet whose keys are missing.
+    private func buildReimportSheet() -> some View {
+        NavigationStack {
+            ImportWalletView(viewModel: viewModel)
+        }
     }
 
     @ViewBuilder

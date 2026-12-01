@@ -36,8 +36,42 @@ final class StubWalletSyncManager: WalletSyncManagerProtocol {
     func reloadServices() {}
 }
 
+/// In-memory `SecretStorable` with injectable failures.
+final class InMemorySecretStorage: SecretStorable {
+
+    /// Stored secrets by key.
+    var values: [String: String] = [:]
+
+    /// Thrown by every `set` call when non-nil.
+    var writeError: Error?
+
+    /// Thrown by every `string(forKey:)` call when non-nil.
+    var readError: Error?
+
+    /// When non-nil, reads return this value instead of the stored one
+    /// (a Keychain that does not hold what was written).
+    var readOverride: String?
+
+    func string(forKey key: String) throws -> String? {
+        if let readError { throw readError }
+        return readOverride ?? values[key]
+    }
+
+    func set(_ value: String, forKey key: String) throws {
+        if let writeError { throw writeError }
+        values[key] = value
+    }
+
+    func removeObject(forKey key: String) throws {
+        values[key] = nil
+    }
+}
+
 /// In-memory `PersistentStorable` keyed by type name and id.
 final class InMemoryPersistentStorage: PersistentStorable {
+
+    /// Thrown by every `save` call when non-nil.
+    var saveError: Error?
 
     private var items: [String: Data] = [:]
     private let lock = NSLock()
@@ -49,6 +83,7 @@ final class InMemoryPersistentStorage: PersistentStorable {
     private func key<T>(_ type: T.Type, id: String) -> String { "\(T.self)/\(id)" }
 
     func save<T: Codable>(_ item: T, id: String) async throws {
+        if let saveError { throw saveError }
         let data = try JSONEncoder().encode(item)
         lock.withLock { items[key(T.self, id: id)] = data }
     }

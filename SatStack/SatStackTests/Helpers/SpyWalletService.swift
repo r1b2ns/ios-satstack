@@ -1,14 +1,18 @@
 import Foundation
 @testable import SatStack
 
-/// `WalletServiceProtocol` test double for the send flow.
+/// `WalletServiceProtocol` test double.
 ///
-/// Every non-send method delegates to `MockWalletService`; the send methods record
-/// their arguments and return `prepareResult` / `broadcastResult`, the latter optionally
-/// after `broadcastDelayNanoseconds` so tests can exercise re-entrancy.
+/// Every method not configured below delegates to `MockWalletService`. The send methods
+/// record their arguments and return `prepareResult` / `broadcastResult`, the latter
+/// optionally after `broadcastDelayNanoseconds` so tests can exercise re-entrancy.
+/// `importWallet` records its source and returns `importResult` when set.
 final class SpyWalletService: WalletServiceProtocol {
 
     // MARK: - Configuration
+
+    /// Value returned (or error thrown) by `importWallet`. `nil` delegates to `MockWalletService`.
+    var importResult: Result<Wallet, Error>?
 
     /// Value returned (or error thrown) by `prepareTransaction`.
     /// `nil` builds a 141 vB transaction paying exactly the requested rate.
@@ -35,6 +39,9 @@ final class SpyWalletService: WalletServiceProtocol {
     /// Every transaction handed to `signAndBroadcast`, in order.
     private(set) var broadcastCalls: [PreparedTransaction] = []
 
+    /// Every source handed to `importWallet`, in order.
+    private(set) var importSources: [WalletImportSource] = []
+
     private let mock = MockWalletService()
 
     // MARK: - WalletServiceProtocol
@@ -44,7 +51,11 @@ final class SpyWalletService: WalletServiceProtocol {
     }
 
     func importWallet(from source: WalletImportSource) async throws -> Wallet {
-        try await mock.importWallet(from: source)
+        importSources.append(source)
+        if let importResult {
+            return try importResult.get()
+        }
+        return try await mock.importWallet(from: source)
     }
 
     func fetchWalletBalance(for wallet: Wallet, onProgress: @escaping @Sendable (Double?) -> Void) async throws -> UInt64 {

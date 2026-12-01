@@ -6,27 +6,18 @@ import XCTest
 @MainActor
 final class WalletsViewModelTests: XCTestCase {
 
-    // MARK: - Constants
-
-    private static let suiteName = "WalletsViewModelTests"
-
     // MARK: - Dependencies
 
     private var storage: InMemoryPersistentStorage!
-    private var defaults: UserDefaults!
     private var authenticator: StubDeviceOwnerAuthenticator!
 
     override func setUp() {
         super.setUp()
         storage = InMemoryPersistentStorage()
-        defaults = UserDefaults(suiteName: Self.suiteName)
-        defaults.removePersistentDomain(forName: Self.suiteName)
         authenticator = StubDeviceOwnerAuthenticator(result: .authenticated)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: Self.suiteName)
-        defaults = nil
         storage = nil
         authenticator = nil
         super.tearDown()
@@ -48,7 +39,7 @@ final class WalletsViewModelTests: XCTestCase {
             syncManager: StubWalletSyncManager(),
             walletLifecycleService: MockWalletService(),
             swiftDataStorage: storage,
-            keychainStorage: UserDefaultsStorable(defaults: defaults),
+            keychainStorage: InMemorySecretStorage(),
             authenticator: authenticator
         )
         // `init` loads wallets and the total balance in two tasks; wait for both so

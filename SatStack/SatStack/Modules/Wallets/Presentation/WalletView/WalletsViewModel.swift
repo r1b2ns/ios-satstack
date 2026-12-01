@@ -48,6 +48,59 @@ enum WalletSyncState: Equatable {
     }
 }
 
+// MARK: - WalletKeyIssue
+
+/// Why a stored wallet's seed phrase or descriptor is not loaded from the Keychain.
+///
+/// Such a wallet is kept — never deleted automatically — but it is not synced and
+/// cannot receive or send until its keys are available again.
+enum WalletKeyIssue: Equatable {
+
+    /// The Keychain could not be read, usually because the device is locked.
+    /// Loading is retried when the app becomes active again.
+    case unavailable
+
+    /// The wallet record exists but the Keychain holds no seed phrase or descriptor
+    /// for it. The wallet can only be used again by importing it once more.
+    case missing
+
+    /// Explanation shown to the user.
+    var message: String {
+        switch self {
+        case .unavailable:
+            return String(localized: "This wallet's keys can't be read right now, usually because the device is locked. SatStack tries again when you return to the app.")
+        case .missing:
+            return String(localized: "This wallet's keys are missing from this device, so it can't sync, receive or send. Import it again with its seed phrase, xpub or address. This entry stays until you delete it.")
+        }
+    }
+}
+
+// MARK: - WalletPersistenceError
+
+/// Errors thrown while saving a new wallet.
+enum WalletPersistenceError: LocalizedError {
+
+    /// The wallet has neither a seed phrase nor a descriptor to store.
+    case missingSecret
+
+    /// The Keychain did not return the secret that was just written.
+    case secretVerificationFailed
+
+    /// The wallet was not added; `reason` describes the underlying failure.
+    case notSaved(reason: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingSecret:
+            return String(localized: "This wallet has no seed phrase or descriptor to store.")
+        case .secretVerificationFailed:
+            return String(localized: "The Keychain did not return the value that was saved.")
+        case .notSaved(let reason):
+            return String(localized: "The wallet could not be saved securely on this device, so it was not added. \(reason)")
+        }
+    }
+}
+
 // MARK: - WalletsViewModelProtocol
 
 protocol WalletsViewModelProtocol: ObservableObject {
@@ -58,7 +111,18 @@ protocol WalletsViewModelProtocol: ObservableObject {
     func showRenameAlert()
     func showWalletSettings()
     func updateWalletName(id: UUID, name: String)
-    func addWallet(_ wallet: Wallet)
+
+    /// Stores a newly created wallet (its secret in the Keychain, verified, then its
+    /// record) and shows it. On failure nothing is added and
+    /// `uiState.addWalletErrorMessage` explains why.
+    func addWallet(_ wallet: Wallet) async
+
+    /// Presents the import screen on its own, to re-import a wallet whose keys are missing.
+    func showReimportWallet()
+
+    /// Reads the Keychain again for wallets whose keys could not be read
+    /// (e.g. while the device was locked) and syncs those that recover.
+    func reloadUnavailableWalletKeys() async
 
     /// True when deleting the wallet must first be confirmed with "I have my seed phrase
     /// backed up": it has a seed phrase and a balance that is non-zero or not yet synced.
@@ -179,6 +243,21 @@ struct WalletsUiState {
         get { authenticationErrorMessage != nil }
         set { if !newValue { authenticationErrorMessage = nil } }
     }
+
+    /// Wallets whose seed phrase or descriptor could not be loaded from the Keychain.
+    var walletKeyIssues: [UUID: WalletKeyIssue] = [:]
+
+    /// Controls whether the import screen is presented on its own (re-import flow).
+    var isPresentingImportSheet: Bool = false
+
+    /// Non-nil when adding a wallet failed, e.g. because its secret could not be stored.
+    var addWalletErrorMessage: String? = nil
+
+    /// Controls whether the add-wallet error alert is presented.
+    var isPresentingAddWalletError: Bool {
+        get { addWalletErrorMessage != nil }
+        set { if !newValue { addWalletErrorMessage = nil } }
+    }
 }
 
 // MARK: - WalletsViewModel
@@ -198,8 +277,8 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     /// Persistent storage backend for non-sensitive wallet data and cached transactions.
     private let swiftDataStorage: any PersistentStorable
 
-    /// Secure key-value storage for sensitive fields (`mnemonicPhrase`, `descriptor`).
-    private let keychainStorage: KeyStorable
+    /// Secure storage for sensitive fields (`mnemonicPhrase`, `descriptor`).
+    private let keychainStorage: SecretStorable
 
     /// Verifies the device owner before revealing a seed phrase or deleting a wallet.
     private let authenticator: DeviceOwnerAuthenticating
@@ -207,12 +286,16 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     /// Combine subscriptions for sync event observation.
     private var cancellables = Set<AnyCancellable>()
 
+    /// Wallets whose `addWallet` call is still saving. A repeated confirmation is ignored,
+    /// so its failure can never roll back the secret of a wallet that was saved.
+    private var walletIdsBeingAdded = Set<UUID>()
+
     @MainActor
     init(
         syncManager: any WalletSyncManagerProtocol = WalletSyncManager(),
         walletLifecycleService: any WalletServiceProtocol = WalletSyncManager.makeWalletService(),
         swiftDataStorage: (any PersistentStorable)? = nil,
-        keychainStorage: KeyStorable = KeychainStorable.shared,
+        keychainStorage: SecretStorable = KeychainStorable.shared,
         authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticator()
     ) {
         self.syncManager = syncManager
@@ -288,6 +371,12 @@ final class WalletsViewModel: WalletsViewModelProtocol {
             let currentState = self.uiState.walletSyncStates[wallet.id]
             guard currentState?.isBusy != true else { return }
 
+            // Without its keys the wallet cannot be loaded; the detail view explains why.
+            guard self.uiState.walletKeyIssues[wallet.id] == nil else {
+                self.uiState.isLoadingTransactions = false
+                return
+            }
+
             // Start the Live Activity for this single-wallet sync.
             BackgroundSyncManager.shared.beginSync(
                 totalWallets: 1,
@@ -318,15 +407,56 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         guard !trimmed.isEmpty,
               let index = uiState.wallets.firstIndex(where: { $0.id == id }) else { return }
         uiState.wallets[index].name = trimmed
-        Task { await persistWallet(uiState.wallets[index]) }
+        Task { await persistWalletRecord(uiState.wallets[index]) }
     }
 
-    func addWallet(_ wallet: Wallet) {
+    @MainActor
+    func addWallet(_ wallet: Wallet) async {
+        guard !uiState.wallets.contains(where: { $0.id == wallet.id }),
+              walletIdsBeingAdded.insert(wallet.id).inserted else { return }
+        defer { walletIdsBeingAdded.remove(wallet.id) }
+
+        do {
+            try await saveNewWallet(wallet)
+            didAddWallet(wallet)
+        } catch {
+            uiState.addWalletErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// Shows a wallet that has just been saved and starts its first sync.
+    @MainActor
+    private func didAddWallet(_ wallet: Wallet) {
         uiState.wallets.append(wallet)
         uiState.isPresentingAddSheet = false
-        Task {
-            await persistWallet(wallet)
-            await MainActor.run { self.syncManager.syncNewWallet(wallet) }
+        uiState.isPresentingImportSheet = false
+        syncManager.syncNewWallet(wallet)
+    }
+
+    func showReimportWallet() {
+        uiState.isPresentingImportSheet = true
+    }
+
+    @MainActor
+    func reloadUnavailableWalletKeys() async {
+        let ids = uiState.walletKeyIssues.filter { $0.value == .unavailable }.map(\.key)
+        guard !ids.isEmpty else { return }
+
+        var recovered: [Wallet] = []
+        for id in ids {
+            guard let index = uiState.wallets.firstIndex(where: { $0.id == id }) else { continue }
+            var wallet = uiState.wallets[index]
+            let issue = loadSecrets(into: &wallet)
+            uiState.wallets[index] = wallet
+            setKeyIssue(issue, for: id)
+            if issue == nil {
+                recovered.append(wallet)
+            }
+        }
+
+        if !recovered.isEmpty {
+            Log.print.info("Keys loaded for \(recovered.count) wallet(s) after an earlier Keychain read failure.")
+            await syncWallets(recovered)
         }
     }
 
@@ -359,6 +489,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         uiState.isPresentingWalletSettings = false
         uiState.walletSyncStates.removeValue(forKey: id)
         uiState.walletBalances.removeValue(forKey: id)
+        uiState.walletKeyIssues.removeValue(forKey: id)
         Task {
             await removePersistedWallet(id: id)
             await removePersistedTransactions(for: id)
@@ -437,7 +568,8 @@ final class WalletsViewModel: WalletsViewModelProtocol {
 
         var wallet = try await walletLifecycleService.importWallet(from: source)
         wallet.name = "\(wallet.name) \(uiState.wallets.count + 1)"
-        addWallet(wallet)
+        try await saveNewWallet(wallet)
+        didAddWallet(wallet)
     }
 }
 
@@ -445,11 +577,19 @@ final class WalletsViewModel: WalletsViewModelProtocol {
 
 extension WalletsViewModel {
 
-    /// Filters busy wallets and delegates to the sync manager.
+    /// Filters busy wallets (and wallets without keys) and delegates to the sync manager.
     @MainActor
     func syncAllWallets() async {
-        let walletsToSync = uiState.wallets.filter { wallet in
+        await syncWallets(uiState.wallets)
+    }
+
+    /// Syncs the given wallets sequentially, skipping busy ones and those whose
+    /// keys are not loaded.
+    @MainActor
+    private func syncWallets(_ wallets: [Wallet]) async {
+        let walletsToSync = wallets.filter { wallet in
             uiState.walletSyncStates[wallet.id]?.isBusy != true
+                && uiState.walletKeyIssues[wallet.id] == nil
         }
         guard !walletsToSync.isEmpty else { return }
 
@@ -475,6 +615,7 @@ extension WalletsViewModel {
     func fullScanAllWallets() async {
         let walletsToSync = uiState.wallets.filter { wallet in
             uiState.walletSyncStates[wallet.id]?.isBusy != true
+                && uiState.walletKeyIssues[wallet.id] == nil
         }
         guard !walletsToSync.isEmpty else { return }
 
@@ -496,6 +637,7 @@ extension WalletsViewModel {
     /// to the sync manager for a complete script-pubkey scan.
     func forceFullScan() {
         guard let id = uiState.selectedWalletId,
+              uiState.walletKeyIssues[id] == nil,
               let wallet = uiState.wallets.first(where: { $0.id == id }) else { return }
 
         uiState.isPresentingWalletSettings = false
@@ -516,6 +658,7 @@ extension WalletsViewModel {
     /// For address-only watch wallets, shows the wallet's own descriptor address directly.
     func showReceiveAddress() {
         guard let id = uiState.selectedWalletId,
+              uiState.walletKeyIssues[id] == nil,
               let wallet = uiState.wallets.first(where: { $0.id == id }) else { return }
 
         uiState.receiveAddress = nil
@@ -539,7 +682,7 @@ extension WalletsViewModel {
 
     /// Presents the send-bitcoin sheet for the currently selected wallet.
     func showSendSheet() {
-        guard uiState.selectedWalletId != nil else { return }
+        guard let id = uiState.selectedWalletId, uiState.walletKeyIssues[id] == nil else { return }
         uiState.isPresentingSendSheet = true
     }
 }
@@ -564,7 +707,7 @@ private extension WalletsViewModel {
             if let index = uiState.wallets.firstIndex(where: { $0.id == walletId }) {
                 let btc = Double(balanceSats) / 100_000_000.0
                 uiState.wallets[index].balanceBTC = btc
-                Task { await self.persistWallet(self.uiState.wallets[index]) }
+                Task { await self.persistWalletRecord(self.uiState.wallets[index]) }
             }
 
             if uiState.selectedWalletId == walletId {
@@ -584,7 +727,7 @@ private extension WalletsViewModel {
 
             if let index = uiState.wallets.firstIndex(where: { $0.id == walletId }) {
                 uiState.wallets[index].balanceBTC = Double(balanceSats) / 100_000_000.0
-                Task { await self.persistWallet(self.uiState.wallets[index]) }
+                Task { await self.persistWalletRecord(self.uiState.wallets[index]) }
             }
             Task { await self.persistTransactions(transactions, for: walletId) }
 
@@ -649,13 +792,17 @@ private extension WalletsViewModel {
 
             // Re-hydrate sensitive fields from the Keychain.
             // They are intentionally excluded from SwiftData via Wallet.CodingKeys.
+            var keyIssues: [UUID: WalletKeyIssue] = [:]
             for index in stored.indices {
-                let id = stored[index].id
-                stored[index].mnemonicPhrase = keychainStorage.string(forKey: mnemonicKey(for: id))
-                stored[index].descriptor     = keychainStorage.string(forKey: descriptorKey(for: id))
+                if let issue = loadSecrets(into: &stored[index]) {
+                    keyIssues[stored[index].id] = issue
+                }
             }
 
             uiState.wallets = stored
+            for wallet in stored {
+                setKeyIssue(keyIssues[wallet.id], for: wallet.id)
+            }
 
             // Seed per-wallet balances from the last persisted value so the UI
             // shows something immediately, even before the network sync completes.
@@ -672,21 +819,91 @@ private extension WalletsViewModel {
         await syncAllWallets()
     }
 
+    // MARK: - Keychain secrets
+
+    /// Reads the wallet's seed phrase and descriptor from the Keychain into `wallet`.
+    ///
+    /// - Returns: `nil` when the keys were loaded, `.unavailable` when the Keychain
+    ///   could not be read (e.g. the device is locked), or `.missing` when it holds
+    ///   neither secret for this wallet. A failed read never counts as missing.
+    func loadSecrets(into wallet: inout Wallet) -> WalletKeyIssue? {
+        let id = wallet.id
+        do {
+            wallet.mnemonicPhrase = try keychainStorage.string(forKey: Self.mnemonicKey(for: id))
+            wallet.descriptor     = try keychainStorage.string(forKey: Self.descriptorKey(for: id))
+        } catch {
+            Log.print.warning("Keys for wallet \(id) could not be read: \(error.localizedDescription)")
+            return .unavailable
+        }
+
+        guard wallet.mnemonicPhrase != nil || wallet.descriptor != nil else {
+            Log.print.error("Wallet \(id) has a record but no keys in the Keychain.")
+            return .missing
+        }
+        return nil
+    }
+
+    /// Records (or clears) a key issue and reflects it in the wallet's sync state.
+    @MainActor
+    func setKeyIssue(_ issue: WalletKeyIssue?, for id: UUID) {
+        let hadIssue = uiState.walletKeyIssues[id] != nil
+        uiState.walletKeyIssues[id] = issue
+        if let issue {
+            uiState.walletSyncStates[id] = .failed(issue.message)
+        } else if hadIssue {
+            uiState.walletSyncStates[id] = .idle
+        }
+    }
+
     // MARK: - Persistence
 
-    func persistWallet(_ wallet: Wallet) async {
+    /// Saves a new wallet so it survives a relaunch, or throws without saving anything.
+    ///
+    /// The secret (seed phrase or descriptor) is written to the Keychain first and read
+    /// back; only then is the record saved. If any step fails the secrets written so far
+    /// are removed again: a record without its secret is a wallet that cannot be loaded
+    /// after a relaunch, even though it worked — and may have been funded — before.
+    @MainActor
+    func saveNewWallet(_ wallet: Wallet) async throws {
+        var secrets: [(key: String, value: String)] = []
+        if let phrase = wallet.mnemonicPhrase {
+            secrets.append((Self.mnemonicKey(for: wallet.id), phrase))
+        }
+        if let descriptor = wallet.descriptor {
+            secrets.append((Self.descriptorKey(for: wallet.id), descriptor))
+        }
+
         do {
+            guard !secrets.isEmpty else { throw WalletPersistenceError.missingSecret }
+
+            for secret in secrets {
+                try keychainStorage.set(secret.value, forKey: secret.key)
+                guard try keychainStorage.string(forKey: secret.key) == secret.value else {
+                    throw WalletPersistenceError.secretVerificationFailed
+                }
+            }
+
             // SwiftData stores only non-sensitive fields (CodingKeys excludes mnemonic/descriptor).
             try await swiftDataStorage.save(wallet, id: wallet.id.uuidString)
-
-            // Sensitive fields are stored exclusively in the iOS Keychain.
-            if let phrase = wallet.mnemonicPhrase {
-                keychainStorage.set(phrase, forKey: mnemonicKey(for: wallet.id))
+            Log.print.info("Wallet saved: '\(wallet.name)'")
+        } catch {
+            Log.print.error("Failed to save new wallet: \(error.localizedDescription)")
+            for secret in secrets {
+                do {
+                    try keychainStorage.removeObject(forKey: secret.key)
+                } catch {
+                    Log.print.error("Failed to roll back a wallet secret: \(error.localizedDescription)")
+                }
             }
-            if let descriptor = wallet.descriptor {
-                keychainStorage.set(descriptor, forKey: descriptorKey(for: wallet.id))
-            }
+            throw WalletPersistenceError.notSaved(reason: error.localizedDescription)
+        }
+    }
 
+    /// Saves the non-sensitive wallet record (name, balance). The secrets were stored
+    /// when the wallet was added and are not written again.
+    func persistWalletRecord(_ wallet: Wallet) async {
+        do {
+            try await swiftDataStorage.save(wallet, id: wallet.id.uuidString)
             Log.print.info("Wallet saved: '\(wallet.name)'")
         } catch {
             Log.print.error("Failed to persist wallet: \(error.localizedDescription)")
@@ -698,24 +915,35 @@ private extension WalletsViewModel {
             try await swiftDataStorage.delete(Wallet.self, id: id.uuidString)
 
             // Remove sensitive fields from the Keychain along with the wallet record.
-            keychainStorage.removeObject(forKey: mnemonicKey(for: id))
-            keychainStorage.removeObject(forKey: descriptorKey(for: id))
+            for key in [Self.mnemonicKey(for: id), Self.descriptorKey(for: id)] {
+                do {
+                    try keychainStorage.removeObject(forKey: key)
+                } catch {
+                    Log.print.error("Failed to remove a wallet secret: \(error.localizedDescription)")
+                }
+            }
 
             Log.print.info("Wallet deleted: \(id)")
         } catch {
             Log.print.error("Failed to delete wallet: \(error.localizedDescription)")
         }
     }
+}
 
-    // MARK: - Keychain key helpers
+// MARK: - Keychain key helpers
+
+extension WalletsViewModel {
 
     /// Keychain key for the mnemonic phrase of a given wallet.
-    private func mnemonicKey(for id: UUID) -> String { "wallet.mnemonic.\(id.uuidString)" }
+    static func mnemonicKey(for id: UUID) -> String { "wallet.mnemonic.\(id.uuidString)" }
 
     /// Keychain key for the descriptor (xpub / address) of a given wallet.
-    private func descriptorKey(for id: UUID) -> String { "wallet.descriptor.\(id.uuidString)" }
+    static func descriptorKey(for id: UUID) -> String { "wallet.descriptor.\(id.uuidString)" }
+}
 
-    // MARK: - Transaction persistence
+// MARK: - Transaction persistence
+
+private extension WalletsViewModel {
 
     /// Persists the transaction list for a wallet so it can be shown from cache
     /// before the next network sync completes.

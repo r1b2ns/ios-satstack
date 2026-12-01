@@ -43,7 +43,7 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
                         .navigationDestination(isPresented: $showSeedVerification) {
                             // The wallet only becomes usable once the backup is proven.
                             SeedVerificationView(verification: result.verification) {
-                                viewModel.addWallet(result.wallet)
+                                Task { await viewModel.addWallet(result.wallet) }
                             }
                         }
                     }
@@ -60,6 +60,11 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
                 .onChange(of: isNavigated) { _, navigated in
                     sheetDetent = navigated ? .large : .height(380)
                 }
+        }
+        .alert("Couldn't Add Wallet", isPresented: $viewModel.uiState.isPresentingAddWalletError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.uiState.addWalletErrorMessage ?? "")
         }
         .presentationDetents([.height(380), .large], selection: $sheetDetent)
         .presentationDragIndicator(.visible)
