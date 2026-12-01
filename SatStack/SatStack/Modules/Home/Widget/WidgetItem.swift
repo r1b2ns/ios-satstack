@@ -32,12 +32,12 @@ enum WidgetItem: String, CaseIterable, Codable, Hashable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .greedAndFearsIndex:  return "Greed & Fear Index"
-        case .walletBalance:       return "Wallet Balance"
-        case .currentBlockHeight:  return "Block Height"
-        case .transactionFeeValue: return "Fees"
-        case .nextHalving:         return "Next Halving"
-        case .fiatPrice:           return "Bitcoin Price"
+        case .greedAndFearsIndex:  return String(localized: "Greed & Fear Index")
+        case .walletBalance:       return String(localized: "Wallet Balance")
+        case .currentBlockHeight:  return String(localized: "Block Height")
+        case .transactionFeeValue: return String(localized: "Fees")
+        case .nextHalving:         return String(localized: "Next Halving")
+        case .fiatPrice:           return String(localized: "Bitcoin Price")
         }
     }
 
@@ -98,15 +98,15 @@ enum WidgetItem: String, CaseIterable, Codable, Hashable, Identifiable {
     var infoText: String {
         switch self {
         case .greedAndFearsIndex:
-            return "The Crypto Fear & Greed Index measures overall market sentiment on a scale from 0 (Extreme Fear) to 100 (Extreme Greed). Extreme fear can signal a buying opportunity, while extreme greed may indicate the market is overheated and due for a correction."
+            return String(localized: "The Crypto Fear & Greed Index measures overall market sentiment on a scale from 0 (Extreme Fear) to 100 (Extreme Greed). Extreme fear can signal a buying opportunity, while extreme greed may indicate the market is overheated and due for a correction.")
         case .nextHalving:
-            return "Bitcoin halving occurs approximately every four years — every 210,000 blocks — and cuts the block reward miners receive in half. This reduces the rate at which new Bitcoin enters circulation and has historically preceded significant price movements."
+            return String(localized: "Bitcoin halving occurs approximately every four years — every 210,000 blocks — and cuts the block reward miners receive in half. This reduces the rate at which new Bitcoin enters circulation and has historically preceded significant price movements.")
         case .transactionFeeValue:
-            return "Transaction fees are paid to miners to have your transaction included in the next block. The fee rates shown represent current network demand: faster confirmation requires a higher fee, while economy transactions may take longer during busy periods."
+            return String(localized: "Transaction fees are paid to miners to have your transaction included in the next block. The fee rates shown represent current network demand: faster confirmation requires a higher fee, while economy transactions may take longer during busy periods.")
         case .currentBlockHeight:
-            return "The block height is the total number of blocks mined since Bitcoin's genesis block (block 0). A new block is added roughly every 10 minutes, each containing a batch of confirmed transactions. It serves as Bitcoin's internal clock."
+            return String(localized: "The block height is the total number of blocks mined since Bitcoin's genesis block (block 0). A new block is added roughly every 10 minutes, each containing a batch of confirmed transactions. It serves as Bitcoin's internal clock.")
         case .fiatPrice:
-            return "The current Bitcoin price in your preferred fiat currency, sourced in real time from public market data. Prices fluctuate continuously on global exchanges based on supply and demand."
+            return String(localized: "The current Bitcoin price in your preferred fiat currency, sourced in real time from public market data. Prices fluctuate continuously on global exchanges based on supply and demand.")
         case .walletBalance:
             return ""
         }

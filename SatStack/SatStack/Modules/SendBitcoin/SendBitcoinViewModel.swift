@@ -14,9 +14,9 @@ enum FeeOption: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .fast:   return "Fast"
-        case .medium: return "Medium"
-        case .slow:   return "Slow"
+        case .fast:   return String(localized: "Fast")
+        case .medium: return String(localized: "Medium")
+        case .slow:   return String(localized: "Slow")
         }
     }
 
@@ -30,9 +30,9 @@ enum FeeOption: String, CaseIterable, Identifiable {
 
     var estimatedTime: String {
         switch self {
-        case .fast:   return "~10 min"
-        case .medium: return "~30 min"
-        case .slow:   return "~1 hour"
+        case .fast:   return String(localized: "~10 min")
+        case .medium: return String(localized: "~30 min")
+        case .slow:   return String(localized: "~1 hour")
         }
     }
 }
@@ -295,7 +295,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
             uiState.recommendedFees = fees
         } catch {
             Log.print.error("Failed to fetch recommended fees: \(error.localizedDescription)")
-            uiState.errorMessage = "Could not load fee estimates."
+            uiState.errorMessage = String(localized: "Could not load fee estimates.")
         }
         uiState.isLoadingFees = false
     }
@@ -342,7 +342,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
         if BDKWalletService.isValidAddress(address) { return nil }
 
         let networkName = NetworkConfig.networkName
-        return "Invalid address for \(networkName)"
+        return String(localized: "Invalid address for \(networkName)")
     }
 
     // MARK: - Fee helpers

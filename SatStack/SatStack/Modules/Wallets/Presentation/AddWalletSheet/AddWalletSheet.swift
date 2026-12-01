@@ -182,7 +182,7 @@ private enum BitcoinOption: CaseIterable {
     case `import`
     case satsCard
 
-    var title: String {
+    var title: LocalizedStringResource {
         switch self {
         case .create:   return "New Wallet"
         case .import:   return "Import"

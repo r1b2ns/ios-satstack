@@ -220,8 +220,8 @@ enum WalletServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidImportSource(let reason): return reason
-        case .backupUnavailable:               return "No backup is available for this wallet."
-        case .broadcastFailed(let reason):     return "Broadcast failed: \(reason)"
+        case .backupUnavailable:               return String(localized: "No backup is available for this wallet.")
+        case .broadcastFailed(let reason):     return String(localized: "Broadcast failed: \(reason)")
         case .insufficientFunds(let needed, let available):
             return String(localized: "Insufficient funds: this transaction needs \(needed) sats including the network fee, but only \(available) sats are available.")
         case .amountBelowDustLimit:
@@ -230,7 +230,7 @@ enum WalletServiceError: LocalizedError {
             return String(localized: "Your wallet changed after this transaction was reviewed. Go back and review it again.")
         case .walletDatabaseUnavailable(let reason):
             return String(localized: "The wallet's local data could not be opened, so it was left unchanged. Try again in a moment. (\(reason))")
-        case .unknown(let reason):             return "Wallet service error: \(reason)"
+        case .unknown(let reason):             return String(localized: "Wallet service error: \(reason)")
         }
     }
 }

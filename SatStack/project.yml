@@ -340,6 +340,8 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: "$(PROVISIONING_PROFILE_SPECIFIER_WIDGET)"
         # Do not install the extension as a standalone product
         SKIP_INSTALL: YES
+        # Extracts the widget's strings into SatStackWidget/Localizable.xcstrings.
+        SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
       configs:

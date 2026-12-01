@@ -100,7 +100,7 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
         guard !cleanTxid.isEmpty else { return }
 
         guard isValidTxid(cleanTxid) else {
-            uiState.errorMessage = "Invalid transaction ID. A valid TXID must be a 64-character hexadecimal string."
+            uiState.errorMessage = String(localized: "Invalid transaction ID. A valid TXID must be a 64-character hexadecimal string.")
             uiState.isShowingError = true
             return
         }
@@ -148,7 +148,7 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
                 Log.print.info("ℹ️ Transaction already in SwiftData, skipping save: \(cleanTxid)")
             }
 
-            uiState.statusMessage = "Watching transaction."
+            uiState.statusMessage = String(localized: "Watching transaction.")
             uiState.statusIsSuccess = true
 
             try? await Task.sleep(for: .seconds(1))

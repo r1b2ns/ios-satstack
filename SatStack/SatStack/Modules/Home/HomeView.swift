@@ -20,7 +20,7 @@ struct BetaWalletTip: Tip {
     }
 
     var actions: [Action] {
-        Action(id: "see-more", title: "See more")
+        Action(id: "see-more", title: String(localized: "See more"))
     }
 }
 #endif
@@ -209,9 +209,9 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
     @ViewBuilder
     private func buildFearAndGreedContent() -> some View {
         if let entry = viewModel.uiState.fearAndGreedEntry, let score = Int(entry.value) {
-            GreedFearWidget(score: score, label: entry.valueClassification)
+            GreedFearWidget(score: score, label: entry.displayClassification)
         } else {
-            GreedFearWidget(score: 72, label: "Greed")
+            GreedFearWidget(score: 72, label: String(localized: FearAndGreedClassification.greed.displayName))
                 .redacted(reason: .placeholder)
         }
     }

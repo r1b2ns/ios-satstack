@@ -148,7 +148,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
     }
 
     @ViewBuilder
-    private func buildSection(title: String, transactions: [WatchTransactionResponse]) -> some View {
+    private func buildSection(title: LocalizedStringKey, transactions: [WatchTransactionResponse]) -> some View {
         if !transactions.isEmpty {
             Section(title) {
                 ForEach(transactions, id: \.txId) { transaction in

@@ -150,7 +150,7 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
     private func buildOptionRow(
         icon: String,
         iconColor: Color,
-        title: String,
+        title: LocalizedStringKey,
         titleColor: Color = .primary,
         shouldShowChevron: Bool = true,
         action: @escaping () -> Void

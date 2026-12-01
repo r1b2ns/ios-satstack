@@ -3,7 +3,7 @@ import XCTest
 
 /// Covers the halving math shared by the in-app card and the home screen widget:
 /// blocks remaining, next halving height, estimated date, epoch progress and the
-/// countdown shown on both.
+/// countdown shown on both, with its English and Brazilian Portuguese texts.
 final class HalvingInfoTests: XCTestCase {
 
     private static let now = Date(timeIntervalSince1970: 1_764_585_120)
@@ -99,6 +99,27 @@ final class HalvingInfoTests: XCTestCase {
         XCTAssertEqual(HalvingCountdown(until: Self.now, now: Self.now), .imminent)
         XCTAssertEqual(HalvingCountdown(until: Self.now.addingTimeInterval(12 * 3_600), now: Self.now), .lessThanADay)
         XCTAssertEqual(HalvingCountdown(until: Self.now.addingTimeInterval(3.5 * 86_400), now: Self.now), .days(3))
+    }
+
+    func test_countdownLabel_usesThePluralFormOfDays() {
+        XCTAssertEqual(Self.label(.days(1), in: "en"), "~1 day")
+        XCTAssertEqual(Self.label(.days(120), in: "en"), "~120 days")
+        XCTAssertEqual(Self.label(.days(1), in: "pt-BR"), "~1 dia")
+        XCTAssertEqual(Self.label(.days(120), in: "pt-BR"), "~120 dias")
+    }
+
+    func test_countdownLabel_translatesTheFixedTexts() {
+        XCTAssertEqual(Self.label(.imminent, in: "en"), "Imminent!")
+        XCTAssertEqual(Self.label(.lessThanADay, in: "en"), "< 1 day")
+        XCTAssertEqual(Self.label(.imminent, in: "pt-BR"), "Iminente!")
+        XCTAssertEqual(Self.label(.lessThanADay, in: "pt-BR"), "< 1 dia")
+    }
+
+    /// Resolves the countdown text in a given language from the app's String Catalog.
+    private static func label(_ countdown: HalvingCountdown, in localeIdentifier: String) -> String {
+        var resource = countdown.labelResource
+        resource.locale = Locale(identifier: localeIdentifier)
+        return String(localized: resource)
     }
 
     // MARK: - Formatting

@@ -95,7 +95,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
                         value: "\(prepared.effectiveFeeRateSatVB.formatted(.number.precision(.fractionLength(1)))) sat/vB"
                     )
                     buildRow(
-                        label: String(localized: "Size"),
+                        label: "Size",
                         value: "\(prepared.vsize) vB"
                     )
                     buildDivider()
@@ -215,7 +215,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
     // MARK: - Reusable card
 
     private func buildCard<Content: View>(
-        title: String,
+        title: LocalizedStringKey,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -239,7 +239,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
     private enum ValueStyle { case `default`, monospaced }
 
     private func buildRow(
-        label: String,
+        label: LocalizedStringKey,
         value: String,
         valueStyle: ValueStyle = .default,
         bold: Bool = false,
@@ -285,7 +285,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
     /// When the preference is `.fiat`, falls back to BTC since transaction
     /// amounts are denominated in bitcoin.
     private func buildBalanceRow(
-        label: String,
+        label: LocalizedStringKey,
         sats: UInt64,
         bold: Bool = false
     ) -> some View {

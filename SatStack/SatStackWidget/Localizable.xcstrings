@@ -22,6 +22,663 @@
           }
         }
       }
+    },
+    "%lld" : {
+      "comment" : "A number (score or confirmation count)",
+      "shouldTranslate" : false
+    },
+    "%lld / %lld" : {
+      "comment" : "WalletSyncLiveActivity — synced wallets out of the total",
+      "shouldTranslate" : false
+    },
+    "%lld/%lld" : {
+      "comment" : "WalletSyncLiveActivity — synced wallets out of the total (compact)",
+      "shouldTranslate" : false
+    },
+    "%lld sat/vB" : {
+      "comment" : "Fee rate in satoshis per virtual byte",
+      "shouldTranslate" : false
+    },
+    "%lld sats" : {
+      "comment" : "SatStackLiveActivity — fee in satoshis",
+      "shouldTranslate" : false
+    },
+    "–" : {
+      "comment" : "Placeholder for a missing value",
+      "shouldTranslate" : false
+    },
+    "Bitcoin" : {
+      "comment" : "Name of the currency",
+      "shouldTranslate" : false
+    },
+    "%llu scripts" : {
+      "comment" : "WalletSyncLiveActivity — scripts inspected so far by a full scan (compact)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu script"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu scripts"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu script"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu scripts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%llu scripts inspected" : {
+      "comment" : "WalletSyncLiveActivity — scripts inspected so far by a full scan",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu script inspected"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu scripts inspected"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu script inspecionado"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu scripts inspecionados"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "~%lld days" : {
+      "comment" : "Halving countdown; the argument is the number of days left",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "~%lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "~%lld days"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "~%lld dia"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "~%lld dias"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "< 1 day" : {
+      "comment" : "Halving countdown with less than a day left",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "< 1 dia"
+          }
+        }
+      }
+    },
+    "Imminent!" : {
+      "comment" : "Halving countdown when the estimated date has passed",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iminente!"
+          }
+        }
+      }
+    },
+    "~%lld min until confirmation" : {
+      "comment" : "SatStackLiveActivity — footer with the estimated minutes until confirmation",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "~%lld min até a confirmação"
+          }
+        }
+      }
+    },
+    "Awaiting confirmation" : {
+      "comment" : "SatStackLiveActivity — footer of a pending transaction without an estimate",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando confirmação"
+          }
+        }
+      }
+    },
+    "Transaction confirmed" : {
+      "comment" : "SatStackLiveActivity — footer of a confirmed transaction",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transação confirmada"
+          }
+        }
+      }
+    },
+    "Transaction failed" : {
+      "comment" : "SatStackLiveActivity — footer of a failed transaction",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transação falhou"
+          }
+        }
+      }
+    },
+    "Transaction not found" : {
+      "comment" : "SatStackLiveActivity — footer when the transaction is not found",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transação não encontrada"
+          }
+        }
+      }
+    },
+    "Status unavailable" : {
+      "comment" : "SatStackLiveActivity — footer when the status is unknown",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status indisponível"
+          }
+        }
+      }
+    },
+    "Unconfirmed" : {
+      "comment" : "SatStackLiveActivity — label of the unconfirmed side of the progress bar",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não confirmada"
+          }
+        }
+      }
+    },
+    "Confirmed" : {
+      "comment" : "Transaction status, and label of the confirmed side of the Live Activity progress bar",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmada"
+          }
+        }
+      }
+    },
+    "Pending" : {
+      "comment" : "Transaction status",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pendente"
+          }
+        }
+      }
+    },
+    "Failed" : {
+      "comment" : "Transaction status and wallet sync status",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falhou"
+          }
+        }
+      }
+    },
+    "Not Found" : {
+      "comment" : "Transaction status",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não Encontrada"
+          }
+        }
+      }
+    },
+    "Unknown" : {
+      "comment" : "Transaction status",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconhecido"
+          }
+        }
+      }
+    },
+    "Bitcoin Price" : {
+      "comment" : "Fiat price widget — gallery name",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preço do Bitcoin"
+          }
+        }
+      }
+    },
+    "Bitcoin price in your preferred fiat currency from Mempool.space" : {
+      "comment" : "Fiat price widget — gallery description",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preço do Bitcoin na sua moeda fiat preferida, via Mempool.space"
+          }
+        }
+      }
+    },
+    "Block Height" : {
+      "comment" : "Block height widget — title and gallery name",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altura do Bloco"
+          }
+        }
+      }
+    },
+    "Current Bitcoin block height from Mempool.space" : {
+      "comment" : "Block height widget — gallery description",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altura atual do bloco do Bitcoin, via Mempool.space"
+          }
+        }
+      }
+    },
+    "Next Halving" : {
+      "comment" : "Halving widget — title and gallery name",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Próximo Halving"
+          }
+        }
+      }
+    },
+    "Bitcoin halving countdown with epoch progress from Mempool.space" : {
+      "comment" : "Halving widget — gallery description",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contagem regressiva para o halving do Bitcoin com o progresso da época, via Mempool.space"
+          }
+        }
+      }
+    },
+    "Fees" : {
+      "comment" : "Fees widget — title",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taxas"
+          }
+        }
+      }
+    },
+    "Transaction Fees" : {
+      "comment" : "Fees widget — gallery name",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taxas de Transação"
+          }
+        }
+      }
+    },
+    "Recommended Bitcoin transaction fee rates from Mempool.space" : {
+      "comment" : "Fees widget — gallery description",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taxas de transação do Bitcoin recomendadas, via Mempool.space"
+          }
+        }
+      }
+    },
+    "Fast" : {
+      "comment" : "Fees widget — fastest fee rate label",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rápida"
+          }
+        }
+      }
+    },
+    "Hour" : {
+      "comment" : "Fees widget — fee rate label for confirmation within an hour",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hora"
+          }
+        }
+      }
+    },
+    "Economy" : {
+      "comment" : "Fees widget — cheapest fee rate label",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Econômica"
+          }
+        }
+      }
+    },
+    "Greed & Fear" : {
+      "comment" : "Fear and Greed widget — title",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganância e Medo"
+          }
+        }
+      }
+    },
+    "Greed & Fear Index" : {
+      "comment" : "Fear and Greed widget — gallery name",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Índice de Ganância e Medo"
+          }
+        }
+      }
+    },
+    "Crypto Fear and Greed Index from Alternative.me" : {
+      "comment" : "Fear and Greed widget — gallery description",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Índice Crypto Fear and Greed, via Alternative.me"
+          }
+        }
+      }
+    },
+    "Extreme Fear" : {
+      "comment" : "Fear and Greed Index band",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medo Extremo"
+          }
+        }
+      }
+    },
+    "Fear" : {
+      "comment" : "Fear and Greed Index band",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medo"
+          }
+        }
+      }
+    },
+    "Neutral" : {
+      "comment" : "Fear and Greed Index band",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neutro"
+          }
+        }
+      }
+    },
+    "Greed" : {
+      "comment" : "Fear and Greed Index band",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganância"
+          }
+        }
+      }
+    },
+    "Extreme Greed" : {
+      "comment" : "Fear and Greed Index band",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganância Extrema"
+          }
+        }
+      }
+    },
+    "Wallet Sync" : {
+      "comment" : "WalletSyncLiveActivity — title",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronização de Carteiras"
+          }
+        }
+      }
+    },
+    "Syncing" : {
+      "comment" : "WalletSyncLiveActivity — status badge while syncing",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizando"
+          }
+        }
+      }
+    },
+    "Scanning" : {
+      "comment" : "WalletSyncLiveActivity — status badge during a full scan",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varrendo"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "comment" : "WalletSyncLiveActivity — status badge when the sync completed",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Concluído"
+          }
+        }
+      }
+    },
+    "Syncing — %lld%%" : {
+      "comment" : "WalletSyncLiveActivity — footer with the sync progress percentage",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizando — %lld%%"
+          }
+        }
+      }
+    },
+    "Syncing wallets…" : {
+      "comment" : "WalletSyncLiveActivity — footer while syncing without progress",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizando carteiras…"
+          }
+        }
+      }
+    },
+    "Full scan in progress…" : {
+      "comment" : "WalletSyncLiveActivity — footer during a full scan",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varredura completa em andamento…"
+          }
+        }
+      }
+    },
+    "Sync complete" : {
+      "comment" : "WalletSyncLiveActivity — footer when the sync completed",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronização concluída"
+          }
+        }
+      }
+    },
+    "Tap to view details" : {
+      "comment" : "WalletSyncLiveActivity — footer when the sync failed",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque para ver os detalhes"
+          }
+        }
+      }
+    },
+    "All wallets synced" : {
+      "comment" : "WalletSyncLiveActivity — content when the sync completed",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as carteiras sincronizadas"
+          }
+        }
+      }
+    },
+    "Sync failed" : {
+      "comment" : "WalletSyncLiveActivity — content when the sync failed",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falha na sincronização"
+          }
+        }
+      }
+    },
+    "Waiting Network" : {
+      "comment" : "WalletSyncLiveActivity — shown while the sync waits for the network in the background",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando Rede"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

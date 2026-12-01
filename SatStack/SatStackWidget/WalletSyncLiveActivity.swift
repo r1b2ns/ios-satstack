@@ -313,19 +313,18 @@ private struct SyncLockScreenView: View {
     // MARK: - Footer Helpers
 
     private var footerText: String {
-        let prefix = ""
         switch context.state.status {
         case .syncing:
             if let progress = context.state.progress {
-                return "\(prefix)Syncing — \(Int(progress * 100))%"
+                return String(localized: "Syncing — \(Int(progress * 100))%")
             }
-            return "\(prefix)Syncing wallets…"
+            return String(localized: "Syncing wallets…")
         case .fullScanning:
-            return "\(prefix)Full scan in progress…"
+            return String(localized: "Full scan in progress…")
         case .completed:
-            return "Sync complete"
+            return String(localized: "Sync complete")
         case .failed:
-            return "Tap to view details"
+            return String(localized: "Tap to view details")
         }
     }
 
@@ -380,10 +379,10 @@ private extension WalletSyncActivityStatus {
 
     var label: String {
         switch self {
-        case .syncing:      return "Syncing"
-        case .fullScanning: return "Scanning"
-        case .completed:    return "Done"
-        case .failed:       return "Failed"
+        case .syncing:      return String(localized: "Syncing")
+        case .fullScanning: return String(localized: "Scanning")
+        case .completed:    return String(localized: "Done")
+        case .failed:       return String(localized: "Failed")
         }
     }
 }

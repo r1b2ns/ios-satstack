@@ -84,7 +84,7 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
         // Electrum is only used for wallet synchronisation.
         endpoints.append(
             NetworkEndpoint(
-                name: "Electrum Server",
+                name: String(localized: "Electrum Server"),
                 url: "ssl://\(NetworkConfig.electrumHost)"
             )
         )
@@ -92,7 +92,7 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
 
         endpoints.append(
             NetworkEndpoint(
-                name: "Mempool Explorer",
+                name: String(localized: "Mempool Explorer"),
                 url: NetworkConfig.mempoolExplorerURL
             )
         )
@@ -103,7 +103,7 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
             let scheme = Bundle.main.infoDictionary?["MempoolMonitorScheme"] as? String ?? "http"
             endpoints.append(
                 NetworkEndpoint(
-                    name: "Push Notification Server",
+                    name: String(localized: "Push Notification Server"),
                     url: "\(scheme)://\(host)"
                 )
             )

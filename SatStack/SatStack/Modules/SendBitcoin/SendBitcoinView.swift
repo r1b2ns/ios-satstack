@@ -465,7 +465,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func buildFeeInfoSection(icon: String, title: String, text: String) -> some View {
+    private func buildFeeInfoSection(icon: String, title: LocalizedStringKey, text: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: icon)
                 .font(.subheadline)
@@ -490,7 +490,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
             let totalSats = amountSats + UInt64(feeSats)
 
             Section {
-                buildSummaryBalanceRow(label: "Amount", sats: amountSats)
+                buildSummaryBalanceRow(label: String(localized: "Amount"), sats: amountSats)
                 buildSummaryBalanceRow(label: String(localized: "Estimated Fee"), sats: UInt64(feeSats))
                 buildTotalFiatRow(sats: totalSats)
                 buildSummaryBalanceRow(label: String(localized: "Estimated Total"), sats: totalSats, bold: true)

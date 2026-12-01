@@ -83,7 +83,7 @@ struct GreedAndFearWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let index = entry.state.value, let score = index.score {
-                buildHeader(label: index.valueClassification, score: score)
+                buildHeader(label: index.displayClassification, score: score)
                 if family != .systemSmall {
                     buildColorBand(score: score)
                 }

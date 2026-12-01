@@ -94,12 +94,20 @@ enum HalvingCountdown: Equatable {
         self = days > 0 ? .days(days) : .lessThanADay
     }
 
-    /// The countdown text (e.g. "~120 days").
+    /// The countdown text in the user's language (e.g. "~120 days").
     var label: String {
+        String(localized: labelResource)
+    }
+
+    /// The countdown text as a String Catalog entry; the day count has plural variants.
+    var labelResource: LocalizedStringResource {
         switch self {
-        case .imminent:          return "Imminent!"
-        case .lessThanADay:      return "< 1 day"
-        case .days(let days):    return "~\(days) days"
+        case .imminent:
+            return LocalizedStringResource("Imminent!", comment: "Halving countdown when the estimated date has passed")
+        case .lessThanADay:
+            return LocalizedStringResource("< 1 day", comment: "Halving countdown with less than a day left")
+        case .days(let days):
+            return LocalizedStringResource("~\(days) days", comment: "Halving countdown; the argument is the number of days left")
         }
     }
 }

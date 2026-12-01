@@ -257,17 +257,17 @@ private struct LockScreenView: View {
         switch context.state.status {
         case .pending:
             if let minutes = context.state.estimatedMinutes {
-                return "~\(minutes) min until confirmation"
+                return String(localized: "~\(minutes) min until confirmation")
             }
-            return "Awaiting confirmation"
+            return String(localized: "Awaiting confirmation")
         case .confirmed:
-            return "Transaction confirmed"
+            return String(localized: "Transaction confirmed")
         case .failed:
-            return "Transaction failed"
+            return String(localized: "Transaction failed")
         case .notFound:
-            return "Transaction not found"
+            return String(localized: "Transaction not found")
         case .unknown:
-            return "Status unavailable"
+            return String(localized: "Status unavailable")
         }
     }
 }

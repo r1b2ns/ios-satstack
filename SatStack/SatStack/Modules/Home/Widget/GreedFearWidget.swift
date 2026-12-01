@@ -40,7 +40,7 @@ struct GreedFearWidget: View {
     }
 
     private func buildScoreLabel() -> some View {
-        AppText("\(score)", style: .scoreLarge, color: .custom(scoreColor))
+        AppText(String(score), style: .scoreLarge, color: .custom(scoreColor))
     }
 
     // MARK: - Color band

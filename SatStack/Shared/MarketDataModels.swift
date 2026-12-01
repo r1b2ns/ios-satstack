@@ -46,6 +46,37 @@ struct FearAndGreedEntry: Codable, Equatable {
     var score: Int? {
         Int(value)
     }
+
+    /// `valueClassification` as a known band, or `nil` when the API sends another value.
+    var classification: FearAndGreedClassification? {
+        FearAndGreedClassification(rawValue: valueClassification)
+    }
+
+    /// The classification to display: translated for a known band, otherwise the API
+    /// text as is.
+    var displayClassification: String {
+        classification.map { String(localized: $0.displayName) } ?? valueClassification
+    }
+}
+
+/// The bands of the Fear and Greed Index, keyed by the API's English `value_classification`.
+enum FearAndGreedClassification: String, CaseIterable {
+    case extremeFear  = "Extreme Fear"
+    case fear         = "Fear"
+    case neutral      = "Neutral"
+    case greed        = "Greed"
+    case extremeGreed = "Extreme Greed"
+
+    /// The band name as a String Catalog entry.
+    var displayName: LocalizedStringResource {
+        switch self {
+        case .extremeFear:  return LocalizedStringResource("Extreme Fear", comment: "Fear and Greed Index band")
+        case .fear:         return LocalizedStringResource("Fear", comment: "Fear and Greed Index band")
+        case .neutral:      return LocalizedStringResource("Neutral", comment: "Fear and Greed Index band")
+        case .greed:        return LocalizedStringResource("Greed", comment: "Fear and Greed Index band")
+        case .extremeGreed: return LocalizedStringResource("Extreme Greed", comment: "Fear and Greed Index band")
+        }
+    }
 }
 
 // MARK: - Recommended fees

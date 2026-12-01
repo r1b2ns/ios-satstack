@@ -10,7 +10,7 @@ enum WalletTheme: String, CaseIterable, Codable {
 
     var displayName: String {
         switch self {
-        case .watchOnly: return "Watch-Only"
+        case .watchOnly: return String(localized: "Watch-Only")
         case .bitcoin:   return "Bitcoin"
         case .satsCard:  return "SatsCard"
         }

@@ -43,27 +43,53 @@ enum AppTextColor {
 /// Reads font and color tokens from the active theme so that
 /// typographic changes propagate automatically to every screen.
 ///
+/// Like `Text`, a string literal is a localization key, while a `String` value
+/// (a transaction ID, an amount, text that is already localized) is shown verbatim.
+///
 /// ```swift
-/// AppText("Block Height", style: .headline)
-/// AppText("3 confirmations", style: .caption, color: .secondary)
-/// AppText(txId, style: .monospaced, color: .secondary)
+/// AppText("Block Height", style: .headline)              // localized
+/// AppText("\(count) conf.", style: .caption)            // localized, with a plural rule
+/// AppText(txId, style: .monospaced, color: .secondary)   // verbatim
 ///     .lineLimit(1)
 ///     .truncationMode(.middle)
 /// ```
 struct AppText: View {
 
-    private let text: String
+    private let text: Text
     private let style: AppTextStyle
     private let color: AppTextColor
 
-    init(_ text: String, style: AppTextStyle = .body, color: AppTextColor = .primary) {
+    /// Localized text: `key` is looked up in the String Catalog.
+    init(_ key: LocalizedStringKey, style: AppTextStyle = .body, color: AppTextColor = .primary) {
+        self.init(text: Text(key), style: style, color: color)
+    }
+
+    /// Localized text from a resource built elsewhere (e.g. a view model).
+    ///
+    /// Disfavored so that a string literal resolves to the `LocalizedStringKey`
+    /// initializer, as it does for `Text`.
+    @_disfavoredOverload
+    init(_ resource: LocalizedStringResource, style: AppTextStyle = .body, color: AppTextColor = .primary) {
+        self.init(text: Text(resource), style: style, color: color)
+    }
+
+    /// Verbatim text: `content` is shown as is, without localization.
+    ///
+    /// Disfavored, like `Text.init<S: StringProtocol>(_:)`, so that a string literal is
+    /// treated as a localization key instead of being shown verbatim.
+    @_disfavoredOverload
+    init<S: StringProtocol>(_ content: S, style: AppTextStyle = .body, color: AppTextColor = .primary) {
+        self.init(text: Text(content), style: style, color: color)
+    }
+
+    private init(text: Text, style: AppTextStyle, color: AppTextColor) {
         self.text  = text
         self.style = style
         self.color = color
     }
 
     var body: some View {
-        Text(text)
+        text
             .font(resolvedFont)
             .foregroundStyle(resolvedColor)
     }

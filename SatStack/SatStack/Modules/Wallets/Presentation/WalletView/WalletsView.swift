@@ -19,7 +19,7 @@ struct FullScanTip: Tip {
     }
 
     var actions: [Action] {
-        Action(id: "full-scan", title: "Full Scan")
+        Action(id: "full-scan", title: String(localized: "Full Scan"))
     }
 }
 
@@ -109,7 +109,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 .alert("Sync Failed", isPresented: $viewModel.uiState.isPresentingSyncError) {
                     Button("OK", role: .cancel) { }
                 } message: {
-                    Text(viewModel.uiState.syncErrorMessage ?? "An unknown error occurred.")
+                    Text(viewModel.uiState.syncErrorMessage ?? String(localized: "An unknown error occurred."))
                 }
                 .onChange(of: scenePhase) { _, phase in
                     // Keys that could not be read while the device was locked are retried.
@@ -125,7 +125,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
     private var navigationTitle: String {
         guard let id = viewModel.uiState.selectedWalletId,
               let wallet = viewModel.uiState.wallets.first(where: { $0.id == id })
-        else { return "Wallets" }
+        else { return String(localized: "Wallets") }
         return wallet.name
     }
 
@@ -332,7 +332,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         .background(hasTransactions ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.clear))
     }
 
-    private func buildActionButton(title: String, icon: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+    private func buildActionButton(title: LocalizedStringKey, icon: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
@@ -366,7 +366,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
 
     // MARK: - Loading state
 
-    private func buildLoadingState(label: String) -> some View {
+    private func buildLoadingState(label: LocalizedStringKey) -> some View {
         VStack(spacing: 12) {
             ProgressView()
             Text(label)

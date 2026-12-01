@@ -6,7 +6,7 @@ private struct OpenSourcePackage: Identifiable {
     let id = UUID()
     let name: String
     let githubURL: URL
-    let description: String
+    let description: LocalizedStringResource
     let license: String
 }
 

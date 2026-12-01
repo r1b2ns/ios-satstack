@@ -103,7 +103,7 @@ struct TransactionFeeWidgetView: View {
         }
     }
 
-    private func buildFeeRow(label: String, value: Int, color: Color) -> some View {
+    private func buildFeeRow(label: LocalizedStringKey, value: Int, color: Color) -> some View {
         HStack {
             Text(label)
                 .font(.caption)

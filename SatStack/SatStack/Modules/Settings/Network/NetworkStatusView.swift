@@ -43,7 +43,7 @@ struct NetworkStatusView: View {
         .padding(.top, 4)
     }
 
-    private func buildLegendItem(color: Color, label: String) -> some View {
+    private func buildLegendItem(color: Color, label: LocalizedStringKey) -> some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(color)
