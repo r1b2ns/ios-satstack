@@ -6,14 +6,19 @@ import Foundation
 /// `Requestable` layer. The responses decode into the same models the app uses
 /// (`Shared/MarketDataModels.swift`), and every successful fetch is saved to the App
 /// Group so a later failed fetch can fall back to it.
+///
+/// The mempool.space endpoints come from `NetworkConfig`, read from the widget's own
+/// Info.plist, which has the same network keys and values as the app's: a Debug
+/// widget fetches signet data, like the Debug app that shares its App Group, and a
+/// Release widget fetches mainnet data.
 enum WidgetDataFetcher {
 
     // MARK: - Endpoints
 
-    private static let recommendedFeesURL = "https://mempool.space/api/v1/fees/recommended"
-    private static let difficultyAdjustmentURL = "https://mempool.space/api/v1/difficulty-adjustment"
-    private static let pricesURL = "https://mempool.space/api/v1/prices"
-    private static let fearAndGreedURL = "https://api.alternative.me/fng/"
+    private static var recommendedFeesURL: URL? { NetworkConfig.current.recommendedFeesURL }
+    private static var difficultyAdjustmentURL: URL? { NetworkConfig.current.difficultyAdjustmentURL }
+    private static var pricesURL: URL? { NetworkConfig.current.pricesURL }
+    private static let fearAndGreedURL = URL(string: "https://api.alternative.me/fng/")
 
     // MARK: - Fetches
 
@@ -52,8 +57,8 @@ enum WidgetDataFetcher {
 
     // MARK: - Request
 
-    private static func fetch<Response: Decodable>(_ type: Response.Type, from urlString: String) async throws -> Response {
-        guard let url = URL(string: urlString) else {
+    private static func fetch<Response: Decodable>(_ type: Response.Type, from url: URL?) async throws -> Response {
+        guard let url else {
             throw URLError(.badURL)
         }
         let (data, response) = try await URLSession.shared.data(from: url)

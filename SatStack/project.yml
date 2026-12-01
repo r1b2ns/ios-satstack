@@ -174,6 +174,8 @@ targets:
         MempoolMonitorHostApiKey: "$(MEMPOOL_MONITOR_HOST_API_KEY)"
 
         # ── BDK network configuration (read from Debug/Release xcconfig) ─────
+        # BDKNetwork and BDKMempoolBase are also set on the widget extension, which
+        # must use the same network (see SatStackWidget below).
         BDKNetwork: "$(BDK_NETWORK)"
         BDKMempoolBase: "$(BDK_MEMPOOL_BASE)"
         BDKElectrumHost: "$(BDK_ELECTRUM_HOST)"
@@ -320,6 +322,14 @@ targets:
 
         # ── App Groups identifier (shared with main app) ──────────────────
         APP_GROUP_IDENTIFIER: "$(APP_GROUP_IDENTIFIER)"
+
+        # ── Bitcoin network (same keys and values as the app) ─────────────
+        # Read by NetworkConfig (Shared/NetworkConfig.swift), so the widgets fetch
+        # from the network the app of the same configuration uses: signet in Debug,
+        # mainnet in Release. Both targets share the App Group, so a mismatch would
+        # mix data from two networks.
+        BDKNetwork: "$(BDK_NETWORK)"
+        BDKMempoolBase: "$(BDK_MEMPOOL_BASE)"
 
     # Same xcconfig files as the app: Configs/Debug.xcconfig and Configs/Release.xcconfig
     configFiles:
