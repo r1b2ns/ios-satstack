@@ -234,7 +234,7 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
         let item = WidgetItem.currentBlockHeight
         // Sample value until the first fetch completes.
         let subtitle = viewModel.uiState.halvingInfo
-            .map { Self.formattedBlockHeight($0.currentBlockHeight) } ?? "840,123"
+            .map { MarketDataFormatter.blockHeight($0.currentBlockHeight) } ?? "840,123"
         return IconWidgetContent(
             image: Image(systemName: item.systemImage),
             title: item.displayName,
@@ -316,13 +316,6 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
             tintColor: item.tintColor,
             size: size
         )
-    }
-
-    /// Returns the block height formatted with thousands separators (e.g. `"892,450"`).
-    private static func formattedBlockHeight(_ height: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: height)) ?? "\(height)"
     }
 
     // MARK: - Corner actions

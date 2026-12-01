@@ -53,29 +53,9 @@ struct GreedAndFearProvider: TimelineProvider {
     /// The fetched index, or the last stored one with its fetch time, or `.unavailable`.
     private func resolveState() async -> WidgetDataState<FearAndGreedEntry> {
         await WidgetEntryResolver.resolve(
-            fetch: fetchFromAPI,
+            fetch: WidgetDataFetcher.fearAndGreed,
             lastKnown: AppGroupStore.loadFearAndGreed
         )
-    }
-
-    // MARK: - Network fetch
-
-    /// Lightweight network call to `api.alternative.me/fng/` using plain URLSession.
-    /// The widget extension cannot use the app's `NetworkManager` / `Requestable` layer.
-    private func fetchFromAPI() async throws -> FearAndGreedEntry {
-        guard let url = URL(string: "https://api.alternative.me/fng/") else {
-            throw URLError(.badURL)
-        }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetFearAndGreedResponse.self, from: data)
-
-        guard let first = response.data.first, first.score != nil else {
-            throw URLError(.cannotParseResponse)
-        }
-
-        // Persist for snapshot / fallback
-        AppGroupStore.saveFearAndGreed(first)
-        return first
     }
 }
 
@@ -89,15 +69,6 @@ private extension FearAndGreedEntry {
         timestamp: "0",
         timeUntilUpdate: nil
     )
-}
-
-// MARK: - Lightweight response model (widget-only)
-
-/// Minimal decodable wrapper used exclusively by the widget's URLSession call.
-/// The full `FearAndGreedIndexResponse` lives in the main app target and
-/// depends on `Requestable`, which is unavailable in the widget extension.
-private struct WidgetFearAndGreedResponse: Decodable {
-    let data: [FearAndGreedEntry]
 }
 
 // MARK: - Widget view

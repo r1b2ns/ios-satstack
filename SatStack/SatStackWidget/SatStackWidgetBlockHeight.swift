@@ -50,54 +50,11 @@ struct BlockHeightProvider: TimelineProvider {
     /// The fetched height, or the last stored one with its fetch time, or `.unavailable`.
     private func resolveState() async -> WidgetDataState<Int> {
         let state = await WidgetEntryResolver.resolve(
-            fetch: fetchFromAPI,
+            fetch: WidgetDataFetcher.halvingInfo,
             lastKnown: AppGroupStore.loadHalving
         )
         return state.map(\.currentBlockHeight)
     }
-
-    // MARK: - Network fetch
-
-    /// Fetches difficulty adjustment to derive the current block height
-    /// (same approach as the in-app widget).
-    private func fetchFromAPI() async throws -> SharedHalvingInfo {
-        guard let url = URL(string: "https://mempool.space/api/v1/difficulty-adjustment") else {
-            throw URLError(.badURL)
-        }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetDifficultyResponse.self, from: data)
-
-        let currentHeight = response.nextRetargetHeight - response.remainingBlocks
-
-        // Also save halving info since we already have the data
-        let halvingInterval = 210_000
-        let nextHalvingHeight = ((currentHeight / halvingInterval) + 1) * halvingInterval
-        let blocksUntil = nextHalvingHeight - currentHeight
-        let avgBlockSeconds = response.timeAvg > 0
-            ? Double(response.timeAvg) / 1_000
-            : 600
-        let estimatedDate = Date().addingTimeInterval(Double(blocksUntil) * avgBlockSeconds)
-        let blocksIntoEpoch = currentHeight % halvingInterval
-        let epochProgress = Double(blocksIntoEpoch) / Double(halvingInterval)
-
-        let halving = SharedHalvingInfo(
-            currentBlockHeight: currentHeight,
-            nextHalvingHeight: nextHalvingHeight,
-            blocksUntil: blocksUntil,
-            estimatedDateTimestamp: estimatedDate.timeIntervalSince1970,
-            epochProgress: epochProgress
-        )
-        AppGroupStore.saveHalving(halving)
-        return halving
-    }
-}
-
-// MARK: - Lightweight response model (widget-only)
-
-private struct WidgetDifficultyResponse: Decodable {
-    let nextRetargetHeight: Int
-    let remainingBlocks: Int
-    let timeAvg: Int
 }
 
 // MARK: - Widget view
@@ -140,15 +97,9 @@ struct BlockHeightWidgetView: View {
     }
 
     private func buildBlockHeight(_ blockHeight: Int) -> some View {
-        Text(formatted(blockHeight))
+        Text(MarketDataFormatter.blockHeight(blockHeight))
             .font(.caption)
             .foregroundStyle(.secondary)
-    }
-
-    private func formatted(_ blockHeight: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: blockHeight)) ?? "\(blockHeight)"
     }
 }
 

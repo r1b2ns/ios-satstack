@@ -5,7 +5,7 @@ import SwiftUI
 
 struct TransactionFeeWidgetEntry: TimelineEntry {
     let date: Date
-    let state: WidgetDataState<SharedRecommendedFees>
+    let state: WidgetDataState<RecommendedFeesResponse>
 }
 
 // MARK: - Timeline provider
@@ -43,47 +43,19 @@ struct TransactionFeeProvider: TimelineProvider {
     // MARK: - State
 
     /// The fetched fees, or the last stored ones with their fetch time, or `.unavailable`.
-    private func resolveState() async -> WidgetDataState<SharedRecommendedFees> {
+    private func resolveState() async -> WidgetDataState<RecommendedFeesResponse> {
         await WidgetEntryResolver.resolve(
-            fetch: fetchFromAPI,
+            fetch: WidgetDataFetcher.recommendedFees,
             lastKnown: AppGroupStore.loadFees
         )
-    }
-
-    // MARK: - Network fetch
-
-    private func fetchFromAPI() async throws -> SharedRecommendedFees {
-        guard let url = URL(string: "https://mempool.space/api/v1/fees/recommended") else {
-            throw URLError(.badURL)
-        }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetFeesResponse.self, from: data)
-
-        let fees = SharedRecommendedFees(
-            fastestFee: response.fastestFee,
-            hourFee: response.hourFee,
-            economyFee: response.economyFee
-        )
-        AppGroupStore.saveFees(fees)
-        return fees
     }
 }
 
 // MARK: - Sample data
 
-private extension SharedRecommendedFees {
+private extension RecommendedFeesResponse {
     /// Only for the placeholder and the widget gallery.
-    static let sample = SharedRecommendedFees(fastestFee: 10, hourFee: 5, economyFee: 2)
-}
-
-// MARK: - Lightweight response model (widget-only)
-
-private struct WidgetFeesResponse: Decodable {
-    let fastestFee: Int
-    let halfHourFee: Int
-    let hourFee: Int
-    let economyFee: Int
-    let minimumFee: Int
+    static let sample = RecommendedFeesResponse(fastestFee: 10, halfHourFee: 7, hourFee: 5, economyFee: 2, minimumFee: 1)
 }
 
 // MARK: - Widget view
@@ -123,7 +95,7 @@ struct TransactionFeeWidgetView: View {
         }
     }
 
-    private func buildFeeRows(_ fees: SharedRecommendedFees) -> some View {
+    private func buildFeeRows(_ fees: RecommendedFeesResponse) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             buildFeeRow(label: "Fast", value: fees.fastestFee, color: .red)
             buildFeeRow(label: "Hour", value: fees.hourFee, color: .orange)

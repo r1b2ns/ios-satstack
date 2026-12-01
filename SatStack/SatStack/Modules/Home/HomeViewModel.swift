@@ -141,15 +141,9 @@ final class HomeViewModel: HomeViewModelProtocol {
     private func fetchHalvingInfo() async {
         do {
             let difficulty = try await mempoolSpaceAPI.fetchDifficultyAdjustment()
-            let info = HalvingInfo.compute(from: difficulty)
+            let info = HalvingInfo(difficulty: difficulty)
             uiState.halvingInfo = info
-            AppGroupStore.saveHalving(SharedHalvingInfo(
-                currentBlockHeight: info.currentBlockHeight,
-                nextHalvingHeight: info.nextHalvingHeight,
-                blocksUntil: info.blocksUntil,
-                estimatedDateTimestamp: info.estimatedDate.timeIntervalSince1970,
-                epochProgress: info.epochProgress
-            ))
+            AppGroupStore.saveHalving(info)
         } catch {
             Log.print.error("Halving info fetch failed: \(error.localizedDescription)")
         }
@@ -162,11 +156,7 @@ final class HomeViewModel: HomeViewModelProtocol {
         do {
             let fees = try await mempoolSpaceAPI.fetchRecommendedFees()
             uiState.recommendedFees = fees
-            AppGroupStore.saveFees(SharedRecommendedFees(
-                fastestFee: fees.fastestFee,
-                hourFee: fees.hourFee,
-                economyFee: fees.economyFee
-            ))
+            AppGroupStore.saveFees(fees)
         } catch {
             Log.print.error("Recommended fees fetch failed: \(error.localizedDescription)")
         }
@@ -193,17 +183,7 @@ final class HomeViewModel: HomeViewModelProtocol {
             let prices = try await mempoolSpaceAPI.fetchPrices()
             uiState.bitcoinPrice = prices
             try await SwiftDataStorable.shared.save(prices, id: "bitcoin_prices")
-            let currency = preferences.preferredFiatCurrency
-            AppGroupStore.savePrices(SharedPrices(
-                usd: prices.usd,
-                eur: prices.eur,
-                gbp: prices.gbp,
-                cad: prices.cad,
-                chf: prices.chf,
-                aud: prices.aud,
-                jpy: prices.jpy,
-                preferredCurrencyCode: currency.rawValue
-            ))
+            AppGroupStore.savePrices(prices)
         } catch {
             Log.print.error("Bitcoin price fetch failed: \(error.localizedDescription)")
         }

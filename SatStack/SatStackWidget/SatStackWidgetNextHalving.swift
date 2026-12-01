@@ -5,7 +5,7 @@ import SwiftUI
 
 struct NextHalvingWidgetEntry: TimelineEntry {
     let date: Date
-    let state: WidgetDataState<SharedHalvingInfo>
+    let state: WidgetDataState<HalvingInfo>
 }
 
 // MARK: - Timeline provider
@@ -44,68 +44,21 @@ struct NextHalvingProvider: TimelineProvider {
     // MARK: - State
 
     /// The fetched halving info, or the last stored one with its fetch time, or `.unavailable`.
-    private func resolveState() async -> WidgetDataState<SharedHalvingInfo> {
+    private func resolveState() async -> WidgetDataState<HalvingInfo> {
         await WidgetEntryResolver.resolve(
-            fetch: fetchFromAPI,
+            fetch: WidgetDataFetcher.halvingInfo,
             lastKnown: AppGroupStore.loadHalving
         )
-    }
-
-    // MARK: - Network fetch
-
-    private func fetchFromAPI() async throws -> SharedHalvingInfo {
-        guard let url = URL(string: "https://mempool.space/api/v1/difficulty-adjustment") else {
-            throw URLError(.badURL)
-        }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetDifficultyResponse.self, from: data)
-
-        let halvingInterval = 210_000
-        let currentHeight = response.nextRetargetHeight - response.remainingBlocks
-        let nextHalvingHeight = ((currentHeight / halvingInterval) + 1) * halvingInterval
-        let blocksUntil = nextHalvingHeight - currentHeight
-
-        let avgBlockSeconds = response.timeAvg > 0
-            ? Double(response.timeAvg) / 1_000
-            : 600
-        let estimatedDate = Date().addingTimeInterval(Double(blocksUntil) * avgBlockSeconds)
-
-        let blocksIntoEpoch = currentHeight % halvingInterval
-        let epochProgress = Double(blocksIntoEpoch) / Double(halvingInterval)
-
-        let shared = SharedHalvingInfo(
-            currentBlockHeight: currentHeight,
-            nextHalvingHeight: nextHalvingHeight,
-            blocksUntil: blocksUntil,
-            estimatedDateTimestamp: estimatedDate.timeIntervalSince1970,
-            epochProgress: epochProgress
-        )
-        AppGroupStore.saveHalving(shared)
-        return shared
     }
 }
 
 // MARK: - Sample data
 
-private extension SharedHalvingInfo {
+private extension HalvingInfo {
     /// Only for the placeholder and the widget gallery.
-    static var sample: SharedHalvingInfo {
-        SharedHalvingInfo(
-            currentBlockHeight: 950_000,
-            nextHalvingHeight: 1_050_000,
-            blocksUntil: 100_000,
-            estimatedDateTimestamp: Date().addingTimeInterval(86_400 * 365).timeIntervalSince1970,
-            epochProgress: 0.52
-        )
+    static var sample: HalvingInfo {
+        HalvingInfo(currentBlockHeight: 950_000, averageBlockTime: HalvingInfo.defaultBlockTime)
     }
-}
-
-// MARK: - Lightweight response model (widget-only)
-
-private struct WidgetDifficultyResponse: Decodable {
-    let nextRetargetHeight: Int
-    let remainingBlocks: Int
-    let timeAvg: Int
 }
 
 // MARK: - Widget view
@@ -153,22 +106,15 @@ struct NextHalvingWidgetView: View {
         }
     }
 
-    private func buildSubtitle(_ info: SharedHalvingInfo) -> some View {
-        Text(daysLabel(until: Date(timeIntervalSince1970: info.estimatedDateTimestamp)))
+    private func buildSubtitle(_ info: HalvingInfo) -> some View {
+        Text(HalvingCountdown(until: info.estimatedDate).label)
             .font(.caption)
             .foregroundStyle(.secondary)
     }
 
-    private func buildProgressBar(_ info: SharedHalvingInfo) -> some View {
+    private func buildProgressBar(_ info: HalvingInfo) -> some View {
         ProgressView(value: info.epochProgress)
             .tint(.purple)
-    }
-
-    private func daysLabel(until estimatedDate: Date) -> String {
-        let seconds = estimatedDate.timeIntervalSinceNow
-        guard seconds > 0 else { return "Imminent!" }
-        let days = Int(seconds / 86_400)
-        return days > 0 ? "~\(days) days" : "< 1 day"
     }
 }
 

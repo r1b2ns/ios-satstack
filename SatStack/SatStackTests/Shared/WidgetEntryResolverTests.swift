@@ -11,7 +11,7 @@ final class WidgetEntryResolverTests: XCTestCase {
     private struct FetchFailed: Error {}
 
     private static let suiteName = "WidgetEntryResolverTests"
-    private static let fees = SharedRecommendedFees(fastestFee: 21, hourFee: 8, economyFee: 3)
+    private static let fees = RecommendedFeesResponse(fastestFee: 21, halfHourFee: 13, hourFee: 8, economyFee: 3, minimumFee: 1)
     private static let fetchedAt = Date(timeIntervalSince1970: 1_764_585_120) // 2025-12-01 10:32 UTC
 
     private var defaults: UserDefaults!
@@ -37,7 +37,7 @@ final class WidgetEntryResolverTests: XCTestCase {
             fetch: { Self.fees },
             lastKnown: {
                 didReadStoredValue = true
-                return AppGroupRecord(value: SharedRecommendedFees(fastestFee: 1, hourFee: 1, economyFee: 1), fetchedAt: Self.fetchedAt)
+                return AppGroupRecord(value: RecommendedFeesResponse(fastestFee: 1, halfHourFee: 1, hourFee: 1, economyFee: 1, minimumFee: 1), fetchedAt: Self.fetchedAt)
             }
         )
 
@@ -47,7 +47,7 @@ final class WidgetEntryResolverTests: XCTestCase {
 
     func test_resolve_fetchFails_showsTheLastStoredValueWithItsFetchTime() async {
         let state = await WidgetEntryResolver.resolve(
-            fetch: { () async throws -> SharedRecommendedFees in throw FetchFailed() },
+            fetch: { () async throws -> RecommendedFeesResponse in throw FetchFailed() },
             lastKnown: { AppGroupRecord(value: Self.fees, fetchedAt: Self.fetchedAt) }
         )
 
@@ -58,7 +58,7 @@ final class WidgetEntryResolverTests: XCTestCase {
 
     func test_resolve_fetchFailsWithNothingStored_isUnavailable() async {
         let state = await WidgetEntryResolver.resolve(
-            fetch: { () async throws -> SharedRecommendedFees in throw FetchFailed() },
+            fetch: { () async throws -> RecommendedFeesResponse in throw FetchFailed() },
             lastKnown: { nil }
         )
 
@@ -83,7 +83,7 @@ final class WidgetEntryResolverTests: XCTestCase {
 
     func test_nextRefreshDate_afterFailure_retriesWithinFiveMinutes() {
         let now = Date(timeIntervalSince1970: 1_000_000)
-        let states: [WidgetDataState<SharedRecommendedFees>] = [
+        let states: [WidgetDataState<RecommendedFeesResponse>] = [
             .lastKnown(Self.fees, fetchedAt: Self.fetchedAt),
             .unavailable
         ]
@@ -98,7 +98,7 @@ final class WidgetEntryResolverTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_000_000)
 
         let date = WidgetEntryResolver.nextRefreshDate(
-            for: WidgetDataState<SharedRecommendedFees>.unavailable,
+            for: WidgetDataState<RecommendedFeesResponse>.unavailable,
             refreshInterval: 60,
             now: now
         )
@@ -150,7 +150,7 @@ final class WidgetEntryResolverTests: XCTestCase {
             WidgetDataState.lastKnown(Self.fees, fetchedAt: Self.fetchedAt).map(\.hourFee),
             .lastKnown(8, fetchedAt: Self.fetchedAt)
         )
-        XCTAssertEqual(WidgetDataState<SharedRecommendedFees>.unavailable.map(\.hourFee), .unavailable)
+        XCTAssertEqual(WidgetDataState<RecommendedFeesResponse>.unavailable.map(\.hourFee), .unavailable)
     }
 
     // MARK: - App Group records
@@ -158,7 +158,7 @@ final class WidgetEntryResolverTests: XCTestCase {
     func test_record_roundTripsTheValueAndItsFetchTime() {
         AppGroupStore.saveRecord(Self.fees, fetchedAt: Self.fetchedAt, forKey: "fees", in: defaults)
 
-        let record = AppGroupStore.loadRecord(SharedRecommendedFees.self, forKey: "fees", in: defaults)
+        let record = AppGroupStore.loadRecord(RecommendedFeesResponse.self, forKey: "fees", in: defaults)
 
         XCTAssertEqual(record, AppGroupRecord(value: Self.fees, fetchedAt: Self.fetchedAt))
     }
@@ -167,25 +167,22 @@ final class WidgetEntryResolverTests: XCTestCase {
         // The format written before fetch times were stored: its age is unknown.
         defaults.set(try JSONEncoder().encode(Self.fees), forKey: "fees")
 
-        XCTAssertNil(AppGroupStore.loadRecord(SharedRecommendedFees.self, forKey: "fees", in: defaults))
+        XCTAssertNil(AppGroupStore.loadRecord(RecommendedFeesResponse.self, forKey: "fees", in: defaults))
     }
 
     func test_record_missingIsNil() {
-        XCTAssertNil(AppGroupStore.loadRecord(SharedRecommendedFees.self, forKey: "fees", in: defaults))
+        XCTAssertNil(AppGroupStore.loadRecord(RecommendedFeesResponse.self, forKey: "fees", in: defaults))
     }
 
-    // MARK: - SharedPrices
+    // MARK: - PricesResponse
 
-    func test_sharedPrices_priceFollowsTheRequestedCurrency() {
-        let prices = SharedPrices(
-            usd: 1, eur: 2, gbp: 3, cad: 4, chf: 5, aud: 6, jpy: 7,
-            preferredCurrencyCode: "USD"
-        )
+    func test_prices_priceFollowsTheRequestedCurrency() {
+        let prices = PricesResponse(time: 0, usd: 1, eur: 2, gbp: 3, cad: 4, chf: 5, aud: 6, jpy: 7)
 
         XCTAssertEqual(prices.price(for: "EUR"), 2)
         XCTAssertEqual(prices.price(for: "JPY"), 7)
         XCTAssertEqual(prices.price(for: "XXX"), 1, "An unknown code falls back to USD")
-        XCTAssertEqual(prices.preferredPrice, 1)
+        XCTAssertEqual(FiatCurrency.gbp.price(from: prices), 3, "The app and the widget read the same price")
     }
 
     // MARK: - FearAndGreedEntry

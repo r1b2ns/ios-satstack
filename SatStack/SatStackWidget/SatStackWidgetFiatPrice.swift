@@ -7,7 +7,7 @@ struct FiatPriceWidgetEntry: TimelineEntry {
     let date: Date
     /// The user's preferred currency when the timeline was built.
     let currencyCode: String
-    let state: WidgetDataState<SharedPrices>
+    let state: WidgetDataState<PricesResponse>
 }
 
 // MARK: - Timeline provider
@@ -49,7 +49,7 @@ struct FiatPriceProvider: TimelineProvider {
     /// cover every supported currency).
     private func makeEntry() async -> FiatPriceWidgetEntry {
         let state = await WidgetEntryResolver.resolve(
-            fetch: fetchFromAPI,
+            fetch: WidgetDataFetcher.prices,
             lastKnown: AppGroupStore.loadPrices
         )
         return FiatPriceWidgetEntry(
@@ -58,67 +58,22 @@ struct FiatPriceProvider: TimelineProvider {
             state: state
         )
     }
-
-    // MARK: - Network fetch
-
-    private func fetchFromAPI() async throws -> SharedPrices {
-        guard let url = URL(string: "https://mempool.space/api/v1/prices") else {
-            throw URLError(.badURL)
-        }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(WidgetPricesResponse.self, from: data)
-
-        let shared = SharedPrices(
-            usd: response.usd,
-            eur: response.eur,
-            gbp: response.gbp,
-            cad: response.cad,
-            chf: response.chf,
-            aud: response.aud,
-            jpy: response.jpy,
-            preferredCurrencyCode: AppGroupStore.preferredFiatCurrencyCode
-        )
-        AppGroupStore.savePrices(shared)
-        return shared
-    }
 }
 
 // MARK: - Sample data
 
-private extension SharedPrices {
+private extension PricesResponse {
     /// Only for the placeholder and the widget gallery.
-    static let sample = SharedPrices(
+    static let sample = PricesResponse(
+        time: 0,
         usd: 98_000,
         eur: 90_000,
         gbp: 77_000,
         cad: 134_000,
         chf: 86_000,
         aud: 150_000,
-        jpy: 14_700_000,
-        preferredCurrencyCode: "USD"
+        jpy: 14_700_000
     )
-}
-
-// MARK: - Lightweight response model (widget-only)
-
-private struct WidgetPricesResponse: Decodable {
-    let usd: Double
-    let eur: Double
-    let gbp: Double
-    let cad: Double
-    let chf: Double
-    let aud: Double
-    let jpy: Double
-
-    enum CodingKeys: String, CodingKey {
-        case usd = "USD"
-        case eur = "EUR"
-        case gbp = "GBP"
-        case cad = "CAD"
-        case chf = "CHF"
-        case aud = "AUD"
-        case jpy = "JPY"
-    }
 }
 
 // MARK: - Widget view
@@ -149,7 +104,7 @@ struct FiatPriceWidgetView: View {
     @ViewBuilder
     private func buildContent() -> some View {
         if let prices = entry.state.value {
-            buildPrice(prices.formattedPrice(for: entry.currencyCode))
+            buildPrice(MarketDataFormatter.fiatPrice(prices.price(for: entry.currencyCode), currencyCode: entry.currencyCode))
             if let fetchedAt = entry.state.lastUpdated {
                 WidgetLastUpdatedLabel(fetchedAt: fetchedAt)
             }

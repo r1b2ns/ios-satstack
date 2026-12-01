@@ -53,24 +53,12 @@ enum FiatCurrency: String, CaseIterable, Identifiable {
 
     /// Extracts the BTC price for this currency from a `PricesResponse`.
     func price(from prices: PricesResponse) -> Double {
-        switch self {
-        case .usd: return prices.usd
-        case .eur: return prices.eur
-        case .gbp: return prices.gbp
-        case .cad: return prices.cad
-        case .chf: return prices.chf
-        case .aud: return prices.aud
-        case .jpy: return prices.jpy
-        }
+        prices.price(for: rawValue)
     }
 
-    /// Formats a price value using this currency's locale-aware number formatter.
+    /// Formats a price value in this currency (locale-aware, no fractional digits).
     func formattedPrice(_ value: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = rawValue
-        formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: value)) ?? "\(symbol)\(Int(value))"
+        MarketDataFormatter.fiatPrice(value, currencyCode: rawValue)
     }
 }
 
