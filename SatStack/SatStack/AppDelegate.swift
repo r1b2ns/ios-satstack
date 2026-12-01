@@ -59,7 +59,8 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Log.print.error("❌ Failed to register for remote notifications: \(error.localizedDescription)")
-        APNsTokenManager.shared.clearToken()
+        // Keep the last good token: a failed registration is often temporary.
+        APNsTokenManager.shared.handleRegistrationFailure(error)
     }
 
     // MARK: - UNUserNotificationCenterDelegate

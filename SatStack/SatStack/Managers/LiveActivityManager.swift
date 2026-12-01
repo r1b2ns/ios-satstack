@@ -199,6 +199,13 @@ final class LiveActivityManager: LiveActivityManaging {
               tokenHex != registeredToken(for: txId),
               tokensBeingRegistered[txId] != tokenHex else { return }
 
+        // Never register an empty device token. The previous push token stays stored,
+        // so the next token update or launch tries again.
+        guard let deviceToken = deviceTokenProvider(), !deviceToken.isEmpty else {
+            Log.print.warning("[LiveActivity] No APNs device token available, push token not re-registered.")
+            return
+        }
+
         tokensBeingRegistered[txId] = tokenHex
         defer { tokensBeingRegistered[txId] = nil }
 
@@ -206,7 +213,7 @@ final class LiveActivityManager: LiveActivityManaging {
         do {
             let response = try await api.watchTransaction(
                 txId: txId,
-                deviceToken: deviceTokenProvider() ?? "",
+                deviceToken: deviceToken,
                 activityToken: tokenHex
             )
             // The activity may have ended while the request was in flight.

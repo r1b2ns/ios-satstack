@@ -98,6 +98,11 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                             viewModel.uiState.shouldDismiss = true
                         }
                         .navigationBarBackButtonHidden()
+                        .alert("Notifications Unavailable", isPresented: $viewModel.uiState.isMonitoringError) {
+                            Button("OK", role: .cancel) {}
+                        } message: {
+                            Text(viewModel.uiState.monitoringErrorMessage ?? "")
+                        }
                     }
                 }
         }

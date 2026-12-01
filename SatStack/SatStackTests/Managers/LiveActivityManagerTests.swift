@@ -47,13 +47,13 @@ final class LiveActivityManagerTests: XCTestCase {
     // MARK: - Helpers
 
     @MainActor
-    private func makeSUT() -> LiveActivityManager {
+    private func makeSUT(deviceToken: String? = "device-token") -> LiveActivityManager {
         let api = MempoolMonitorAPI(
             baseURL: URL(string: "https://api.example.com")!,
             apiKey: "",
             network: mockNetwork
         )
-        return LiveActivityManager(api: api, storage: storage, deviceTokenProvider: { "device-token" })
+        return LiveActivityManager(api: api, storage: storage, deviceTokenProvider: { deviceToken })
     }
 
     private func capturedBody() throws -> [String: Any] {
@@ -105,6 +105,26 @@ final class LiveActivityManagerTests: XCTestCase {
         let sut = makeSUT()
 
         await sut.handlePushToken("", txId: Self.txId)
+
+        XCTAssertEqual(mockNetwork.callCount, 0)
+    }
+
+    @MainActor
+    func test_handlePushToken_skipsWhenDeviceTokenIsMissing() async {
+        storage.set("old-token", forKey: Self.tokenKey)
+        let sut = makeSUT(deviceToken: nil)
+
+        await sut.handlePushToken("new-token", txId: Self.txId)
+
+        XCTAssertEqual(mockNetwork.callCount, 0, "An empty device token must never be sent")
+        XCTAssertEqual(storage.string(forKey: Self.tokenKey), "old-token", "Kept so the next update retries")
+    }
+
+    @MainActor
+    func test_handlePushToken_skipsWhenDeviceTokenIsEmpty() async {
+        let sut = makeSUT(deviceToken: "")
+
+        await sut.handlePushToken("new-token", txId: Self.txId)
 
         XCTAssertEqual(mockNetwork.callCount, 0)
     }

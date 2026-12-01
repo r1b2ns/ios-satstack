@@ -11,18 +11,25 @@ final class SendBitcoinViewModelTests: XCTestCase {
     private var walletService: SpyWalletService!
     private var liveActivityManager: StubLiveActivityManager!
     private var authenticator: StubDeviceOwnerAuthenticator!
+    private var tokenProvider: StubAPNsTokenProvider!
+    private var monitorNetwork: MockNetworkManager!
 
     override func setUp() {
         super.setUp()
         walletService = SpyWalletService()
         liveActivityManager = StubLiveActivityManager()
         authenticator = StubDeviceOwnerAuthenticator(result: .authenticated)
+        tokenProvider = StubAPNsTokenProvider(token: "device-token")
+        monitorNetwork = MockNetworkManager()
+        monitorNetwork.stubbedError = HTTPError.notFound
     }
 
     override func tearDown() {
         walletService = nil
         liveActivityManager = nil
         authenticator = nil
+        tokenProvider = nil
+        monitorNetwork = nil
         super.tearDown()
     }
 
@@ -38,8 +45,6 @@ final class SendBitcoinViewModelTests: XCTestCase {
         format: BalanceDisplayFormat,
         locale: Locale = Locale(identifier: "en_US")
     ) -> SendBitcoinViewModel {
-        let monitorNetwork = MockNetworkManager()
-        monitorNetwork.stubbedError = HTTPError.notFound
         var wallet = Wallet(id: UUID(), name: "Test", theme: .bitcoin, balanceBTC: balanceBTC, mnemonicPhrase: "seed")
         wallet.pendingSats = pendingSats
         let sut = SendBitcoinViewModel(
@@ -48,6 +53,8 @@ final class SendBitcoinViewModelTests: XCTestCase {
             api: MempoolSpaceAPI(network: MockNetworkManager()),
             monitorAPI: MempoolMonitorAPI(baseURL: URL(string: "https://api.example.com")!, apiKey: "", network: monitorNetwork),
             liveActivityManager: liveActivityManager,
+            tokenProvider: tokenProvider,
+            tokenTimeout: .milliseconds(10),
             authenticator: authenticator,
             balanceFormat: { format },
             locale: locale
@@ -414,6 +421,38 @@ final class SendBitcoinViewModelTests: XCTestCase {
 
         XCTAssertEqual(walletService.broadcastCalls.count, 1)
         XCTAssertFalse(preparedAgain)
+    }
+
+    // MARK: - Monitoring
+
+    func test_broadcast_withDeviceToken_registersTheWatch() async throws {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
+
+        await sut.broadcastTransaction()
+
+        XCTAssertEqual(monitorNetwork.callCount, 1)
+        let body = try XCTUnwrap(monitorNetwork.capturedRequests.first?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["deviceToken"] as? String, "device-token")
+        XCTAssertFalse(sut.uiState.isMonitoringError)
+    }
+
+    func test_broadcast_withoutDeviceToken_doesNotRegisterTheWatch_andExplains() async {
+        tokenProvider.token = nil
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
+
+        await sut.broadcastTransaction()
+
+        XCTAssertEqual(sut.uiState.broadcastTxId, "spy_txid", "The transaction itself was sent")
+        XCTAssertEqual(monitorNetwork.callCount, 0, "A watch without a device token can never notify")
+        XCTAssertTrue(liveActivityManager.startedTxIds.isEmpty)
+        XCTAssertTrue(sut.uiState.isMonitoringError)
+        XCTAssertEqual(sut.uiState.monitoringErrorMessage, SendBitcoinViewModel.monitoringUnavailableMessage)
+        XCTAssertFalse(sut.uiState.isBroadcastError)
     }
 
     func test_broadcast_failure_allowsRetryAndShowsError() async {
