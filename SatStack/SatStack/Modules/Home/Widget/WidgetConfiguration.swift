@@ -16,3 +16,22 @@ struct WidgetConfiguration: Identifiable, Codable, Equatable {
         self.size = size ?? item.defaultSize
     }
 }
+
+// MARK: - Default active widget list
+
+extension WidgetConfiguration {
+
+    /// The initial widget layout shown to new users.
+    ///
+    /// `greedAndFearsIndex` is expanded (full row);
+    /// the remaining widgets are compact (two per row).
+    /// Widgets not available in this build (see `WidgetItem.isAvailable`) are dropped.
+    static let defaultActive: [WidgetConfiguration] = [
+        WidgetConfiguration(item: .greedAndFearsIndex),   // .expanded (default)
+        WidgetConfiguration(item: .currentBlockHeight),   // .compact  (default)
+        WidgetConfiguration(item: .transactionFeeValue),  // .compact  (default)
+        WidgetConfiguration(item: .walletBalance),        // .compact  (default)
+        WidgetConfiguration(item: .nextHalving),          // .compact  (default)
+        WidgetConfiguration(item: .fiatPrice),            // .compact  (default)
+    ].filter { $0.item.isAvailable }
+}

@@ -169,12 +169,12 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
         HStack(spacing: 12) {
             ForEach(row) { config in
                 WidgetView(
-                    type: viewModel.widgetType(for: config.item),
-                    size: config.size,
                     cornerIcon: config.item.cornerIcon,
                     cornerIconColor: config.item.cornerIconColor,
                     onCornerAction: cornerAction(for: config.item)
-                )
+                ) {
+                    buildWidgetContent(for: config)
+                }
             }
             // Keeps a lone compact widget at half-width instead of stretching full row
             if row.count == 1, row[0].size == .compact {
@@ -183,6 +183,146 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
         }
         // Fix compact rows to a uniform height so all compact cards are the same size
         .frame(height: isCompactRow ? 120 : nil)
+    }
+
+    // MARK: - Widget content
+
+    /// Maps each widget to its view: live data once loaded, a redacted placeholder until then.
+    @ViewBuilder
+    private func buildWidgetContent(for config: WidgetConfiguration) -> some View {
+        switch config.item {
+        case .greedAndFearsIndex:
+            buildFearAndGreedContent()
+        case .transactionFeeValue:
+            buildFeesContent()
+        case .currentBlockHeight:
+            buildBlockHeightContent(size: config.size)
+        case .nextHalving:
+            buildHalvingContent()
+        case .fiatPrice:
+            buildFiatPriceContent()
+        case .walletBalance:
+            buildWalletBalanceContent(size: config.size)
+        }
+    }
+
+    @ViewBuilder
+    private func buildFearAndGreedContent() -> some View {
+        if let entry = viewModel.uiState.fearAndGreedEntry, let score = Int(entry.value) {
+            GreedFearWidget(score: score, label: entry.valueClassification)
+        } else {
+            GreedFearWidget(score: 72, label: "Greed")
+                .redacted(reason: .placeholder)
+        }
+    }
+
+    @ViewBuilder
+    private func buildFeesContent() -> some View {
+        if let fees = viewModel.uiState.recommendedFees {
+            FeesWidget(
+                fastestFee: fees.fastestFee,
+                hourFee:    fees.hourFee,
+                economyFee: fees.economyFee
+            )
+        } else {
+            FeesWidget(fastestFee: 20, hourFee: 12, economyFee: 5)
+                .redacted(reason: .placeholder)
+        }
+    }
+
+    private func buildBlockHeightContent(size: WidgetSize) -> some View {
+        let item = WidgetItem.currentBlockHeight
+        // Sample value until the first fetch completes.
+        let subtitle = viewModel.uiState.halvingInfo
+            .map { Self.formattedBlockHeight($0.currentBlockHeight) } ?? "840,123"
+        return IconWidgetContent(
+            image: Image(systemName: item.systemImage),
+            title: item.displayName,
+            subtitle: subtitle,
+            tintColor: item.tintColor,
+            size: size
+        )
+    }
+
+    @ViewBuilder
+    private func buildHalvingContent() -> some View {
+        if let info = viewModel.uiState.halvingInfo {
+            HalvingWidget(
+                blocksUntil: info.blocksUntil,
+                nextHalvingHeight: info.nextHalvingHeight,
+                estimatedDate: info.estimatedDate,
+                epochProgress: info.epochProgress
+            )
+        } else {
+            HalvingWidget(
+                blocksUntil: 12_450,
+                nextHalvingHeight: 1_050_000,
+                estimatedDate: Date().addingTimeInterval(89 * 86_400),
+                epochProgress: 0.94
+            )
+            .redacted(reason: .placeholder)
+        }
+    }
+
+    @ViewBuilder
+    private func buildFiatPriceContent() -> some View {
+        let currency = viewModel.uiState.preferredFiatCurrency
+        if let prices = viewModel.uiState.bitcoinPrice {
+            FiatPriceWidget(price: currency.price(from: prices), currency: currency)
+        } else {
+            FiatPriceWidget(price: 98_000, currency: currency)
+                .redacted(reason: .placeholder)
+        }
+    }
+
+    @ViewBuilder
+    private func buildWalletBalanceContent(size: WidgetSize) -> some View {
+        #if WALLET_ENABLED
+        if let sats = viewModel.uiState.totalWalletBalanceSats {
+            buildWalletBalance(sats: sats)
+        } else {
+            buildWalletBalancePlaceholder(size: size)
+        }
+        #else
+        // Not offered without wallets (see `WidgetItem.isAvailable`).
+        buildWalletBalancePlaceholder(size: size)
+        #endif
+    }
+
+    #if WALLET_ENABLED
+    private func buildWalletBalance(sats: UInt64) -> some View {
+        let item = WidgetItem.walletBalance
+        return VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: item.systemImage)
+                .font(.largeTitle)
+                .foregroundStyle(item.tintColor)
+            AppText(item.displayName, style: .headline)
+                .lineLimit(1)
+            BalanceDisplayFormatView(sats: sats)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
+    }
+    #endif
+
+    private func buildWalletBalancePlaceholder(size: WidgetSize) -> some View {
+        let item = WidgetItem.walletBalance
+        return IconWidgetContent(
+            image: Image(systemName: item.systemImage),
+            title: item.displayName,
+            subtitle: "₿ 0.00420000",
+            tintColor: item.tintColor,
+            size: size
+        )
+    }
+
+    /// Returns the block height formatted with thousands separators (e.g. `"892,450"`).
+    private static func formattedBlockHeight(_ height: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter.string(from: NSNumber(value: height)) ?? "\(height)"
     }
 
     // MARK: - Corner actions
