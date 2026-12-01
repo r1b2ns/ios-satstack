@@ -365,12 +365,19 @@ struct BDKWalletService: WalletServiceProtocol {
         // Last point at which giving up sends nothing.
         try operation.checkCancellation()
 
-        // Broadcast via Esplora (HTTP). ElectrumClient does not expose a broadcast
-        // method in BDK Swift, so we always use the Esplora endpoint for broadcasting.
+        // Broadcast through the backend the wallet syncs with, so the transaction goes
+        // to the server the user chose and not to a third party.
         let txidString = tx.computeTxid().description
-        let broadcastClient = EsploraClient(url: NetworkConfig.esploraURL)
-        try broadcastClient.broadcast(transaction: tx)
-        Log.print.info("[BDK] Transaction broadcast successfully: \(txidString)")
+        switch backend {
+        case .esplora:
+            try EsploraClient(url: backend.url).broadcast(transaction: tx)
+        case .electrum:
+            let acceptedTxid = try ElectrumClient(url: backend.url).transactionBroadcast(tx: tx).description
+            if acceptedTxid != txidString {
+                Log.print.warning("[BDK] Electrum server returned txid \(acceptedTxid) for broadcast transaction \(txidString)")
+            }
+        }
+        Log.print.info("[BDK] Transaction broadcast successfully via \(String(describing: backend)): \(txidString)")
 
         // From here on the transaction is on the network: nothing below may throw,
         // or the user would be told the send failed and could send it again.
