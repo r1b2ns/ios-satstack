@@ -78,7 +78,9 @@ settings:
 packages:
   netfox:
     url: https://github.com/rubensmachion/netfox
-    branch: develop
+    # Pinned to an exact commit (resolved from `develop`) so builds are
+    # reproducible. Only imported/started inside `#if DEBUG` (AppDelegate.swift).
+    revision: e6050f7ef49b57d50cb23ee18a0151783eb36f2c
   bdk-swift:
     url: https://github.com/bitcoindevkit/bdk-swift
     exactVersion: "2.3.0"
