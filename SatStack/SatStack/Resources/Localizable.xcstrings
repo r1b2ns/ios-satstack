@@ -652,6 +652,17 @@
         }
       }
     },
+    "Failed" : {
+      "comment" : "TransactionStatus — badge label for a failed transaction",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falhou"
+          }
+        }
+      }
+    },
     "Fallback" : {
       "comment" : "PermissionRequestView — Face ID fallback feature title",
       "extractionState" : "stale",
@@ -1902,6 +1913,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tente executar uma Varredura Completa para reescanear todos os endereços do zero."
+          }
+        }
+      }
+    },
+    "Unknown" : {
+      "comment" : "TransactionStatus — badge label for a status this app version does not recognise",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconhecido"
           }
         }
       }

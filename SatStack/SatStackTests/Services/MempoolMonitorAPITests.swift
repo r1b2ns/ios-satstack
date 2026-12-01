@@ -119,6 +119,62 @@ final class MempoolMonitorAPITests: XCTestCase {
         XCTAssertEqual(response.feeSats, 1200)
     }
 
+    func test_watchTransaction_unknownStatus_decodesAsUnknownInsteadOfThrowing() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        {
+            "confirmations": 0,
+            "status": "replaced",
+            "txId": "abc123",
+            "blockPosition": "thirdBlock"
+        }
+        """.utf8)
+
+        let response = try await sut.watchTransaction(txId: "abc123", deviceToken: "device456", activityToken: nil)
+
+        XCTAssertEqual(response.status, .unknown)
+        XCTAssertEqual(response.blockPosition, .unknown)
+        XCTAssertEqual(response.txId, "abc123")
+    }
+
+    func test_watchTransaction_missingOptionalFields_decodesThemAsNil() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        {
+            "confirmations": 2,
+            "status": "confirmed",
+            "txId": "abc123"
+        }
+        """.utf8)
+
+        let response = try await sut.watchTransaction(txId: "abc123", deviceToken: "device456", activityToken: nil)
+
+        XCTAssertEqual(response.confirmations, 2)
+        XCTAssertEqual(response.status, .confirmed)
+        XCTAssertNil(response.valueBtc)
+        XCTAssertNil(response.feeSats)
+        XCTAssertNil(response.estimatedMinutes)
+        XCTAssertNil(response.senderAddress)
+        XCTAssertNil(response.blockPosition)
+    }
+
+    func test_watchTransactionResponse_unknownStatus_survivesEncodeDecodeRoundTrip() throws {
+        // Transactions are persisted as JSON, so `.unknown` must decode back from storage.
+        let response = WatchTransactionResponse(
+            confirmations: 0,
+            status: .unknown,
+            txId: "abc123",
+            valueBtc: nil,
+            feeSats: nil,
+            estimatedMinutes: nil,
+            senderAddress: nil,
+            blockPosition: .unknown
+        )
+
+        let data = try JSONEncoder().encode(response)
+        let decoded = try JSONDecoder().decode(WatchTransactionResponse.self, from: data)
+
+        XCTAssertEqual(decoded, response)
+    }
+
     // MARK: - BaseURL
 
     func test_watchTransaction_usesInjectedBaseURL() async throws {

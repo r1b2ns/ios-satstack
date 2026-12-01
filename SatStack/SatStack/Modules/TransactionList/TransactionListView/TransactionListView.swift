@@ -133,6 +133,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
             buildSection(title: "Not Found", transactions: viewModel.uiState.notFoundTransactions)
             buildSection(title: "Pending", transactions: viewModel.uiState.pendingTransactions)
             buildSection(title: "Confirmed", transactions: viewModel.uiState.confirmedTransactions)
+            buildSection(title: "Other", transactions: viewModel.uiState.otherTransactions)
         }
         .refreshable {
             await viewModel.loadTransactions()
@@ -211,6 +212,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
             case .confirmed: return .green
             case .failed:    return .red
             case .notFound:  return .gray
+            case .unknown:   return .gray
             }
         }()
         return AppBadge(text: status.label, tint: color)

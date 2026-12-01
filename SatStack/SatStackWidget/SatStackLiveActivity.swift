@@ -215,13 +215,13 @@ private struct LockScreenView: View {
             switch context.state.blockPosition {
             case .nextBlock:   return 5.0 / 12.0   // ~0.417 — right edge of left half
             case .secondBlock: return 3.0 / 12.0   // 0.25   — centre of left half
-            case .other, nil:  return 1.0 / 12.0   // ~0.083 — far left
+            case .other, .unknown, nil: return 1.0 / 12.0   // ~0.083 — far left
             }
         case .confirmed:
             guard context.state.confirmations > 0 else { return 7.0 / 12.0 }
             let slot = min(context.state.confirmations - 1, 2)
             return (7.0 + Double(slot) * 2.0) / 12.0  // 7/12, 9/12, 11/12
-        case .failed, .notFound:
+        case .failed, .notFound, .unknown:
             return 1.0 / 12.0
         }
     }
@@ -266,6 +266,8 @@ private struct LockScreenView: View {
             return "Transaction failed"
         case .notFound:
             return "Transaction not found"
+        case .unknown:
+            return "Status unavailable"
         }
     }
 }
@@ -299,6 +301,7 @@ private extension TransactionStatus {
         case .confirmed: return .purple
         case .failed:    return .red
         case .notFound:  return .gray
+        case .unknown:   return .gray
         }
     }
 }

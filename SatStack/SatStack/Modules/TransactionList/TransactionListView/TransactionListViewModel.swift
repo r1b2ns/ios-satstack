@@ -30,6 +30,11 @@ struct TransactionListUiState {
         transactions.filter { $0.status == .confirmed }
     }
 
+    /// Failed or unrecognised statuses, so a saved transaction is never hidden.
+    var otherTransactions: [WatchTransactionResponse] {
+        transactions.filter { $0.status == .failed || $0.status == .unknown }
+    }
+
     func isRefreshing(_ txId: String) -> Bool {
         loadingTxIds.contains(txId)
     }
