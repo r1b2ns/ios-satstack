@@ -122,15 +122,14 @@ targets:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations: {}
 
-        # ── App Transport Security — permite HTTP para localhost e servidor local ──
+        # ── App Transport Security ───────────────────────────────────────
+        # No per-host exceptions ship in any configuration. NSAllowsLocalNetworking
+        # only relaxes ATS for local resources (unqualified hosts such as
+        # `localhost`, `.local` names and LAN addresses), so a local backend
+        # configured via MEMPOOL_MONITOR_SCHEME/HOST keeps working over HTTP
+        # while every Internet host still requires HTTPS.
         NSAppTransportSecurity:
-          NSExceptionDomains:
-            localhost:
-              NSExceptionAllowsInsecureHTTPLoads: true
-              NSIncludesSubdomains: false
-            192.168.15.33:
-              NSExceptionAllowsInsecureHTTPLoads: true
-              NSIncludesSubdomains: false
+          NSAllowsLocalNetworking: true
 
         # ── Interface orientations ────────────────────────────────────────
         # iPhone: portrait only
