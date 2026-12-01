@@ -105,6 +105,9 @@ final class InMemoryPersistentStorage: PersistentStorable {
     /// Thrown by every `save` call when non-nil.
     var saveError: Error?
 
+    /// Thrown by every `delete` call when non-nil.
+    var deleteError: Error?
+
     private var items: [String: Data] = [:]
     private let lock = NSLock()
     private var fetchAllCalls = 0
@@ -135,6 +138,7 @@ final class InMemoryPersistentStorage: PersistentStorable {
     }
 
     func delete<T: Codable>(_ type: T.Type, id: String) async throws {
+        if let deleteError { throw deleteError }
         lock.withLock { items[key(type, id: id)] = nil }
     }
 

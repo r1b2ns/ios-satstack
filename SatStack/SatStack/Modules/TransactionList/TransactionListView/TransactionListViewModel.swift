@@ -84,16 +84,18 @@ final class TransactionListViewModel: TransactionListViewModelProtocol {
         await task.value
     }
 
+    /// Deletes a watched transaction from storage, then removes it from the list.
+    ///
+    /// Returns only once the deletion has finished; a failure keeps the transaction.
+    @MainActor
     func deleteTransaction(txId: String) async {
-        Task { @MainActor in
-            do {
-                try await storage.delete(WatchTransactionResponse.self, id: txId)
-                uiState.transactions.removeAll { $0.txId == txId }
-                uiState.loadingTxIds.remove(txId)
-                Log.print.info("🗑️ Transaction deleted: \(txId)")
-            } catch {
-                Log.print.error("❌ Failed to delete transaction \(txId): \(error.localizedDescription)")
-            }
+        do {
+            try await storage.delete(WatchTransactionResponse.self, id: txId)
+            uiState.transactions.removeAll { $0.txId == txId }
+            uiState.loadingTxIds.remove(txId)
+            Log.print.info("🗑️ Transaction deleted: \(txId)")
+        } catch {
+            Log.print.error("❌ Failed to delete transaction \(txId): \(error.localizedDescription)")
         }
     }
 

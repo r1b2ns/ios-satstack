@@ -2,8 +2,8 @@ import SwiftData
 import XCTest
 @testable import SatStack
 
-/// Covers the transaction list refresh: it is awaited end to end and reuses one
-/// chain tip height for every confirmation count.
+/// Covers the transaction list refresh (awaited end to end, reusing one chain tip
+/// height for every confirmation count) and the awaited deletion.
 @MainActor
 final class TransactionListViewModelTests: XCTestCase {
 
@@ -208,5 +208,54 @@ final class TransactionListViewModelTests: XCTestCase {
         XCTAssertTrue(sut.uiState.transactions.isEmpty)
         XCTAssertEqual(api.tipHeightCalls, 0)
         XCTAssertTrue(api.transactionCalls.isEmpty)
+    }
+
+    // MARK: - Delete
+
+    func test_deleteTransaction_hasRemovedItFromListAndStorageWhenItReturns() async throws {
+        try await save([Self.txA, Self.txB])
+        let sut = makeSUT()
+        sut.uiState.transactions = try await storage.fetchAll(WatchTransactionResponse.self)
+
+        await sut.deleteTransaction(txId: Self.txA)
+
+        XCTAssertNil(transaction(sut, Self.txA))
+        XCTAssertNotNil(transaction(sut, Self.txB), "Only the deleted transaction is removed")
+        let deleted = try await storage.fetch(WatchTransactionResponse.self, id: Self.txA)
+        let kept = try await storage.fetch(WatchTransactionResponse.self, id: Self.txB)
+        XCTAssertNil(deleted)
+        XCTAssertNotNil(kept)
+    }
+
+    func test_deleteTransaction_clearsItsRefreshIndicator() async throws {
+        try await save([Self.txA])
+        let sut = makeSUT()
+        sut.uiState.transactions = try await storage.fetchAll(WatchTransactionResponse.self)
+        sut.uiState.loadingTxIds = [Self.txA]
+
+        await sut.deleteTransaction(txId: Self.txA)
+
+        XCTAssertFalse(sut.uiState.isRefreshing(Self.txA))
+    }
+
+    func test_deleteTransaction_whenStorageFails_keepsTheTransaction() async throws {
+        let failingStorage = InMemoryPersistentStorage()
+        try await failingStorage.save(Self.pendingTransaction(Self.txA), id: Self.txA)
+        failingStorage.deleteError = PersistentStorableError.encodingFailed
+        let sut = TransactionListViewModel(storage: failingStorage, mempoolSpaceAPI: api)
+        sut.uiState.transactions = [Self.pendingTransaction(Self.txA)]
+
+        await sut.deleteTransaction(txId: Self.txA)
+
+        XCTAssertNotNil(transaction(sut, Self.txA))
+        let stored = try await failingStorage.fetch(WatchTransactionResponse.self, id: Self.txA)
+        XCTAssertNotNil(stored)
+    }
+
+    private static func pendingTransaction(_ txId: String) -> WatchTransactionResponse {
+        WatchTransactionResponse(
+            confirmations: 0, status: .pending, txId: txId, valueBtc: nil,
+            feeSats: nil, estimatedMinutes: nil, senderAddress: nil, blockPosition: nil
+        )
     }
 }
