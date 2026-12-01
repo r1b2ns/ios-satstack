@@ -13,7 +13,11 @@ final class NetworkManagerTests: XCTestCase {
         super.setUp()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
-        sut = NetworkManager(session: URLSession(configuration: config))
+        // Retries happen without real delays; retry behaviour is covered by NetworkManagerRetryTests.
+        sut = NetworkManager(
+            session: URLSession(configuration: config),
+            retryPolicy: RetryPolicy(sleep: { _ in })
+        )
     }
 
     override func tearDown() {
