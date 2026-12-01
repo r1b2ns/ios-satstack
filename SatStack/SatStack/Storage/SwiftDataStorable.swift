@@ -140,7 +140,10 @@ final actor SwiftDataStorable: PersistentStorable {
 
 extension SwiftDataStorable {
 
-    /// Shared instance for production use.
-    /// Must be initialized after `ModelContainer` is created in `SatStackApp`.
-    @MainActor static var shared: SwiftDataStorable!
+    /// Shared instance for production use, backed by the app's on-disk store.
+    ///
+    /// Created on first use, which is `SatStackApp.init` (it hands the same container to
+    /// SwiftUI). It always exists: `ModelContainerFactory.makeAppContainer()` recovers
+    /// from a store that cannot be opened and, as a last resort, falls back to memory.
+    static let shared = SwiftDataStorable(modelContainer: ModelContainerFactory.makeAppContainer())
 }

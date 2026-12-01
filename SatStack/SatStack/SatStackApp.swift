@@ -27,9 +27,8 @@ struct SatStackApp: App {
         _tabSelection = StateObject(wrappedValue: tabSelection)
         _mainCoordinator = StateObject(wrappedValue: MainCoordinator(tabSelection: tabSelection))
 
-        let container = ModelContainerFactory.makeAppContainer()
-        self.modelContainer = container
-        SwiftDataStorable.shared = SwiftDataStorable(modelContainer: container)
+        // Opens the store now, at launch, and shares its container with SwiftUI.
+        self.modelContainer = SwiftDataStorable.shared.modelContainer
 
         #if DEBUG
         // Show every tip again on each debug launch; never wipe tip state in production.

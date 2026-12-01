@@ -345,16 +345,14 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     init(
         syncManager: any WalletSyncManagerProtocol = WalletSyncManager.shared,
         walletLifecycleService: any WalletServiceProtocol = WalletSyncManager.makeWalletService(),
-        swiftDataStorage: (any PersistentStorable)? = nil,
+        swiftDataStorage: any PersistentStorable = SwiftDataStorable.shared,
         keychainStorage: SecretStorable = KeychainStorable.shared,
         authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticator(),
         userDefaults: UserDefaults = .standard
     ) {
         self.syncManager = syncManager
         self.walletLifecycleService = walletLifecycleService
-        // Resolve inside the @MainActor init body so SwiftDataStorable.shared
-        // (which is @MainActor-isolated) is accessed in the correct context.
-        self.swiftDataStorage = swiftDataStorage ?? SwiftDataStorable.shared
+        self.swiftDataStorage = swiftDataStorage
         self.keychainStorage = keychainStorage
         self.authenticator = authenticator
         self.userDefaults = userDefaults
