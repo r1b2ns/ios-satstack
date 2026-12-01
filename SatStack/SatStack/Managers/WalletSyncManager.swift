@@ -51,6 +51,11 @@ protocol WalletSyncManagerProtocol: AnyObject {
     func syncAllWallets(_ wallets: [Wallet]) async
 
     /// Kicks off a background sync for a single newly added wallet.
+    ///
+    /// Main-actor isolated like the sync bookkeeping it updates: it starts the sync
+    /// synchronously, so (unlike the `async` requirements) it cannot hop to the main
+    /// actor on its own.
+    @MainActor
     func syncNewWallet(_ wallet: Wallet)
 
     /// Syncs a wallet for the detail view, returning balance and transactions.
