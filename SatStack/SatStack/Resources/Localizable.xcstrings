@@ -2595,7 +2595,7 @@
       }
     },
     "Transaction ID" : {
-      "comment" : "RegisterTransactionView — label above the TXID input field",
+      "comment" : "Label of the full transaction ID (RegisterTransactionView input field, VoiceOver custom content of transaction rows and the Live Activity)",
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
@@ -4011,6 +4011,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Configurações da Carteira"
+          }
+        }
+      }
+    },
+    "Transaction ID %@" : {
+      "comment" : "VoiceOver label of a transaction ID; the argument is the ID shortened to its first and last 8 characters",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID da Transação %@"
           }
         }
       }

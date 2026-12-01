@@ -25,6 +25,12 @@ struct SatStackLiveActivity: Widget {
                         Text(context.state.txId.txTruncated())
                             .font(.system(.caption, design: .monospaced))
                             .lineLimit(1)
+                            // VoiceOver reads a shortened ID; the full one stays in "More Content".
+                            .accessibilityLabel(Text(TransactionIdFormatter.accessibilityLabel(for: context.state.txId)))
+                            .accessibilityCustomContent(
+                                Text(TransactionIdFormatter.fullIdLabel),
+                                Text(verbatim: context.state.txId)
+                            )
                     }
                 }
 

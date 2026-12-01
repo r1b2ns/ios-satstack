@@ -158,6 +158,11 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                         buildTransactionRow(transaction)
                     }
                     .foregroundStyle(.foreground)
+                    // VoiceOver reads the shortened ID; the full one stays in "More Content".
+                    .accessibilityCustomContent(
+                        Text(TransactionIdFormatter.fullIdLabel),
+                        Text(verbatim: transaction.txId)
+                    )
                 }
                 .onDelete { indexSet in
                     for index in indexSet {
@@ -206,10 +211,13 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
         }
     }
 
+    /// The full ID, truncated by the layout. VoiceOver reads a shortened ID instead of
+    /// all 64 characters.
     private func buildTxIdLabel(_ txId: String) -> some View {
         AppText(txId, style: .monospaced, color: .secondary)
             .lineLimit(1)
             .truncationMode(.middle)
+            .accessibilityLabel(Text(TransactionIdFormatter.accessibilityLabel(for: txId)))
     }
 
     private func buildStatusBadge(_ status: TransactionStatus) -> some View {
