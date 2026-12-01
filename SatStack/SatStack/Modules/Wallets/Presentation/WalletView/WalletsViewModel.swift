@@ -157,7 +157,7 @@ protocol WalletsViewModelProtocol: ObservableObject {
     /// the incremental sync and cooldown.
     func forceFullScan()
 
-    /// Derives the next receive address for the selected wallet and presents
+    /// Gets the next unused receive address for the selected wallet and presents
     /// the receive sheet with a QR code.
     func showReceiveAddress()
 
@@ -654,7 +654,7 @@ extension WalletsViewModel {
         }
     }
 
-    /// Derives the next receive address and presents the receive sheet.
+    /// Gets the next unused receive address and presents the receive sheet.
     /// For address-only watch wallets, shows the wallet's own descriptor address directly.
     func showReceiveAddress() {
         guard let id = uiState.selectedWalletId,

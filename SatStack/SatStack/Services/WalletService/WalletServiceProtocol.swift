@@ -248,10 +248,11 @@ protocol WalletServiceProtocol {
     /// Forces a full scan of the wallet without progress reporting.
     func fullScanWallet(_ wallet: Wallet) async throws -> (balance: UInt64, transactions: [WalletTransaction])
 
-    /// Derives the next unused receive address on the external keychain.
+    /// Returns the next unused receive address on the external keychain.
     ///
-    /// The address index is persisted so subsequent calls return new, unique
-    /// addresses suitable for receiving funds.
+    /// The same address is returned until it receives a payment; only then is a new
+    /// one revealed (and its index persisted). This keeps revealed-but-unpaid
+    /// addresses within the stop gap that restores and other wallets scan.
     ///
     /// - Parameter wallet: The wallet to derive a receive address from.
     /// - Returns: A Bitcoin address string (e.g. `bc1q…` on mainnet, `tb1q…` on signet).

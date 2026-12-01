@@ -197,9 +197,14 @@ struct BDKWalletService: WalletServiceProtocol {
 
     // MARK: - getReceiveAddress
 
+    /// Returns the lowest receive address that has not been paid yet, revealing a new one
+    /// only once every revealed address has been used. Opening Receive repeatedly therefore
+    /// shows the same address until it is paid, instead of walking past the 20-address stop
+    /// gap — beyond which a restore (or another wallet) would not find later payments.
     func getReceiveAddress(for wallet: Wallet) async throws -> String {
         let (bdkWallet, persister) = try loadBDKWallet(for: wallet)
-        let addressInfo = bdkWallet.revealNextAddress(keychain: .external)
+        let addressInfo = bdkWallet.nextUnusedAddress(keychain: .external)
+        // Persist a newly revealed index so the address is not handed out again for another payment.
         _ = try bdkWallet.persist(persister: persister)
         let address = addressInfo.address.description
         Log.print.info("[BDK] Receive address derived (index \(addressInfo.index)): \(address)")
