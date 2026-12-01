@@ -5,6 +5,9 @@ import Foundation
 struct WalletTransactionList: Codable {
     let walletId: UUID
     let transactions: [WalletTransaction]
+
+    /// Storage id of the cached transaction list of a wallet.
+    static func storageId(for walletId: UUID) -> String { "txs_\(walletId.uuidString)" }
 }
 
 // MARK: - WalletSyncState
@@ -340,7 +343,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
 
     @MainActor
     init(
-        syncManager: any WalletSyncManagerProtocol = WalletSyncManager(),
+        syncManager: any WalletSyncManagerProtocol = WalletSyncManager.shared,
         walletLifecycleService: any WalletServiceProtocol = WalletSyncManager.makeWalletService(),
         swiftDataStorage: (any PersistentStorable)? = nil,
         keychainStorage: SecretStorable = KeychainStorable.shared,
@@ -1107,7 +1110,7 @@ private extension WalletsViewModel {
     func persistTransactions(_ transactions: [WalletTransaction], for walletId: UUID) async {
         let list = WalletTransactionList(walletId: walletId, transactions: transactions)
         do {
-            try await swiftDataStorage.save(list, id: "txs_\(walletId.uuidString)")
+            try await swiftDataStorage.save(list, id: WalletTransactionList.storageId(for: walletId))
             let walletName = uiState.wallets.first(where: { $0.id == walletId })?.name ?? walletId.uuidString
             Log.print.info("Transactions cached for wallet: '\(walletName)'")
         } catch {
@@ -1120,7 +1123,7 @@ private extension WalletsViewModel {
         do {
             let list: WalletTransactionList? = try await swiftDataStorage.fetch(
                 WalletTransactionList.self,
-                id: "txs_\(walletId.uuidString)"
+                id: WalletTransactionList.storageId(for: walletId)
             )
             return list?.transactions ?? []
         } catch {
@@ -1134,7 +1137,7 @@ private extension WalletsViewModel {
         do {
             try await swiftDataStorage.delete(
                 WalletTransactionList.self,
-                id: "txs_\(walletId.uuidString)"
+                id: WalletTransactionList.storageId(for: walletId)
             )
             Log.print.info("Cached transactions deleted for wallet: \(walletId)")
         } catch {

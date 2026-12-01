@@ -156,10 +156,9 @@ targets:
         NSSupportsLiveActivities: true
 
         # ── Background tasks ─────────────────────────────────────────────
-        # Wallet sync only. XcodeGen `info.properties` can't vary per configuration,
-        # so Release still declares it although it never registers the task.
-        BGTaskSchedulerPermittedIdentifiers:
-          - space.underground.satstack.wallet-sync
+        # Background wallet sync (UIBackgroundModes `processing` and its
+        # BGTaskSchedulerPermittedIdentifiers) is Debug-only: see the
+        # "Wallet Info.plist keys" pre-build script below.
 
         # ── URL scheme for deep linking (Live Activity tap → Wallets tab) ─
         CFBundleURLTypes:
@@ -182,6 +181,28 @@ targets:
 
         # ── App Groups identifier (shared with widget extension) ─────────
         APP_GROUP_IDENTIFIER: "$(APP_GROUP_IDENTIFIER)"
+
+    # ─── Wallet Info.plist keys (Debug only) ───────────────────────────────
+    # Xcode has no INFOPLIST_KEY_ build setting for UIBackgroundModes or
+    # BGTaskSchedulerPermittedIdentifiers, and XcodeGen `info.properties` can't vary
+    # per configuration. This script copies the Info.plist generated above and adds the
+    # background wallet sync keys; only Debug uses the copy (INFOPLIST_FILE below), so
+    # Release — which has no wallet code — declares no background mode.
+    preBuildScripts:
+      - name: Wallet Info.plist keys
+        script: |
+          set -euo pipefail
+          cp "${SCRIPT_INPUT_FILE_0}" "${SCRIPT_OUTPUT_FILE_0}"
+          /usr/libexec/PlistBuddy \
+            -c "Add :UIBackgroundModes array" \
+            -c "Add :UIBackgroundModes:0 string processing" \
+            -c "Add :BGTaskSchedulerPermittedIdentifiers array" \
+            -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string space.underground.satstack.wallet-sync" \
+            "${SCRIPT_OUTPUT_FILE_0}"
+        inputFiles:
+          - $(SRCROOT)/SatStack/Info.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/WalletInfo.plist
 
     # ─── xcconfig local (não versionado) ────────────────────────────────────
     # Contém PRODUCT_BUNDLE_IDENTIFIER e outras chaves privadas.
@@ -225,6 +246,9 @@ targets:
           # Face ID: confirms the device owner before sending, showing a seed phrase
           # or deleting a wallet (DeviceOwnerAuthenticator). Wallet-only, like the camera.
           INFOPLIST_KEY_NSFaceIDUsageDescription: "Used to confirm it is you before sending bitcoin, showing a seed phrase or deleting a wallet."
+          # Background wallet sync: the Info.plist with UIBackgroundModes `processing`
+          # and the BGTaskScheduler identifier, made by the "Wallet Info.plist keys" script.
+          INFOPLIST_FILE: $(DERIVED_FILE_DIR)/WalletInfo.plist
         Release:
           # APNs production entitlements for App Store / TestFlight builds
           CODE_SIGN_ENTITLEMENTS: SatStack/SatStackPRD.entitlements

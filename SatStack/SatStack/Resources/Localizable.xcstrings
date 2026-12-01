@@ -44,6 +44,17 @@
         }
       }
     },
+    "%lld of %lld wallets could not be synced." : {
+      "comment" : "Error shown on the wallet sync Live Activity when some wallets of a sync failed. The first argument is how many failed, the second how many were synced.",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível sincronizar %1$lld de %2$lld carteiras."
+          }
+        }
+      }
+    },
     "A new wallet could not be created. %@" : {
       "comment" : "WalletsViewModel — wallet creation error message; %@ = underlying reason",
       "localizations" : {

@@ -90,6 +90,12 @@ protocol WalletSyncManagerProtocol: AnyObject {
 /// ignores the cooldown.
 final class WalletSyncManager: WalletSyncManagerProtocol {
 
+    // MARK: - Shared instance
+
+    /// The instance shared by the wallets screen and the background sync, so both see —
+    /// and never duplicate — each other's syncs.
+    static let shared = WalletSyncManager()
+
     // MARK: - Published events
 
     private let eventSubject = PassthroughSubject<WalletSyncEvent, Never>()
