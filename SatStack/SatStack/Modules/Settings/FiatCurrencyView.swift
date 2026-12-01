@@ -51,8 +51,8 @@ struct FiatCurrencyView: View {
     @ViewBuilder
     private func buildTrailing(for currency: FiatCurrency) -> some View {
         HStack(spacing: 12) {
-            if let prices {
-                Text(currency.formattedPrice(currency.price(from: prices)))
+            if let price = prices.flatMap(currency.price(from:)) {
+                Text(currency.formattedPrice(price))
                     .font(.subheadline)
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)

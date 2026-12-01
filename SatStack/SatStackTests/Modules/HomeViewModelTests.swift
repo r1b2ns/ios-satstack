@@ -47,25 +47,50 @@ final class HomeViewModelTests: XCTestCase {
         func fetchAddressTransactions(address: String) async throws -> [AddressTransactionResponse] { try record("addressTransactions") }
     }
 
+    /// Returns `prices` from the prices endpoint; every other fetch fails.
+    private final class PricesAPI: AlternativeMeAPIProtocol, MempoolSpaceAPIProtocol {
+        private let prices: PricesResponse
+
+        init(prices: PricesResponse) {
+            self.prices = prices
+        }
+
+        func fetchPrices() async throws -> PricesResponse { prices }
+        func fetchFearAndGreedIndex() async throws -> FearAndGreedIndexResponse { throw Unavailable() }
+        func fetchDifficultyAdjustment() async throws -> DifficultyAdjustmentResponse { throw Unavailable() }
+        func fetchBlock(hash: String) async throws -> BlockResponse { throw Unavailable() }
+        func fetchRecommendedFees() async throws -> RecommendedFeesResponse { throw Unavailable() }
+        func fetchBlockTipHeight() async throws -> Int { throw Unavailable() }
+        func fetchTransaction(txId: String) async throws -> MempoolTransactionResponse { throw Unavailable() }
+        func fetchAddressInfo(address: String) async throws -> AddressInfoResponse { throw Unavailable() }
+        func fetchAddressTransactions(address: String) async throws -> [AddressTransactionResponse] { throw Unavailable() }
+    }
+
+    /// What `GET /v1/prices` returns on signet: no real price.
+    private static let signetPrices = PricesResponse(time: 0, usd: -1, eur: -1, gbp: -1, cad: -1, chf: -1, aud: -1, jpy: -1)
+
     // MARK: - Dependencies
 
     private var preferences: StubPreferences!
     private var api: CountingAPI!
+    private var storage: InMemoryPersistentStorage!
 
     override func setUp() {
         super.setUp()
         preferences = StubPreferences()
         api = CountingAPI()
+        storage = InMemoryPersistentStorage()
     }
 
     override func tearDown() {
         preferences = nil
         api = nil
+        storage = nil
         super.tearDown()
     }
 
     private func makeSUT() -> HomeViewModel {
-        HomeViewModel(preferences: preferences, api: api, mempoolSpaceAPI: api)
+        HomeViewModel(preferences: preferences, api: api, mempoolSpaceAPI: api, storage: storage)
     }
 
     // MARK: - Fetching
@@ -88,6 +113,44 @@ final class HomeViewModelTests: XCTestCase {
         XCTAssertEqual(api.count("difficulty"), 1)
         XCTAssertEqual(api.count("fees"), 1)
         XCTAssertEqual(api.count("prices"), 1)
+    }
+
+    // MARK: - Prices
+
+    func test_refresh_withoutAValidPrice_showsThePlaceholderAndStoresNothing() async throws {
+        let pricesAPI = PricesAPI(prices: Self.signetPrices)
+        let sut = HomeViewModel(preferences: preferences, api: pricesAPI, mempoolSpaceAPI: pricesAPI, storage: storage)
+
+        await sut.refresh()
+
+        XCTAssertNil(sut.uiState.bitcoinPrice)
+        XCTAssertNil(sut.uiState.fiatPrice)
+        let stored = try await storage.fetch(PricesResponse.self, id: "bitcoin_prices")
+        XCTAssertNil(stored, "An invalid response must not be cached for the fiat balances")
+    }
+
+    func test_refresh_withoutAValidPrice_keepsTheCachedPrice() async throws {
+        let cached = PricesResponse(time: 1, usd: 98_000, eur: 90_000, gbp: 77_000, cad: 134_000, chf: 86_000, aud: 150_000, jpy: 14_700_000)
+        try await storage.save(cached, id: "bitcoin_prices")
+        let pricesAPI = PricesAPI(prices: Self.signetPrices)
+        let sut = HomeViewModel(preferences: preferences, api: pricesAPI, mempoolSpaceAPI: pricesAPI, storage: storage)
+
+        await sut.refresh()
+
+        XCTAssertEqual(sut.uiState.bitcoinPrice, cached)
+        XCTAssertEqual(sut.uiState.fiatPrice, 98_000)
+        let stored = try await storage.fetch(PricesResponse.self, id: "bitcoin_prices")
+        XCTAssertEqual(stored, cached)
+    }
+
+    func test_refresh_withAnInvalidCachedPrice_showsThePlaceholder() async throws {
+        // A price cached by an earlier build, before invalid prices were rejected.
+        try await storage.save(Self.signetPrices, id: "bitcoin_prices")
+        let sut = makeSUT()
+
+        await sut.refresh()
+
+        XCTAssertNil(sut.uiState.fiatPrice)
     }
 
     // MARK: - Preferences

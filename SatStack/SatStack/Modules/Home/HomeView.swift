@@ -268,8 +268,8 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
     @ViewBuilder
     private func buildFiatPriceContent() -> some View {
         let currency = viewModel.uiState.preferredFiatCurrency
-        if let prices = viewModel.uiState.bitcoinPrice {
-            FiatPriceWidget(price: currency.price(from: prices), currency: currency)
+        if let price = viewModel.uiState.fiatPrice {
+            FiatPriceWidget(price: price, currency: currency)
         } else {
             FiatPriceWidget(price: 98_000, currency: currency)
                 .redacted(reason: .placeholder)

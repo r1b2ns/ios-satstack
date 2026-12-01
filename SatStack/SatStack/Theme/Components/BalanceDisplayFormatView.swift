@@ -47,10 +47,11 @@ struct BalanceDisplayFormatView: View {
             return "\(sats.formattedBip177()) ₿"
 
         case .fiat:
-            guard let prices else { return "—" }
-            let btc = Double(sats) / 100_000_000.0
-            let fiatValue = btc * currency.price(from: prices)
-            return currency.formattedPrice(fiatValue)
+            // No stored prices, or none valid for this currency (e.g. on signet).
+            guard let prices, let value = currency.formattedValue(ofSats: sats, prices: prices) else {
+                return "—"
+            }
+            return value
         }
     }
 

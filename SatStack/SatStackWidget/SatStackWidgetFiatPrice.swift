@@ -102,10 +102,11 @@ struct FiatPriceWidgetView: View {
         }
     }
 
+    /// The price, or "Unavailable" when there is none or it is not a valid price.
     @ViewBuilder
     private func buildContent() -> some View {
-        if let prices = entry.state.value {
-            buildPrice(MarketDataFormatter.fiatPrice(prices.price(for: entry.currencyCode), currencyCode: entry.currencyCode))
+        if let price = entry.state.value?.price(for: entry.currencyCode) {
+            buildPrice(MarketDataFormatter.fiatPrice(price, currencyCode: entry.currencyCode))
             if let fetchedAt = entry.state.lastUpdated {
                 WidgetLastUpdatedLabel(fetchedAt: fetchedAt)
             }

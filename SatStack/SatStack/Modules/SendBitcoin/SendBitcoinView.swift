@@ -519,18 +519,17 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         }
     }
 
-    /// Shows the total transaction value in the user's preferred fiat currency.
+    /// Shows the total transaction value in the user's preferred fiat currency, when a
+    /// valid price is stored for it.
     @ViewBuilder
     private func buildTotalFiatRow(sats: UInt64) -> some View {
         let currency = UserDefaults.standard.preferredFiatCurrency
-        if let prices {
-            let btc = Double(sats) / 100_000_000.0
-            let fiatValue = btc * currency.price(from: prices)
+        if let prices, let fiatValue = currency.formattedValue(ofSats: sats, prices: prices) {
             HStack {
                 Text("Total Fiat")
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(currency.formattedPrice(fiatValue))
+                Text(fiatValue)
                     .font(.system(.body, design: .monospaced))
             }
         }

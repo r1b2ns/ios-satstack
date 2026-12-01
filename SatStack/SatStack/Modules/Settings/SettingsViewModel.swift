@@ -51,14 +51,23 @@ enum FiatCurrency: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Extracts the BTC price for this currency from a `PricesResponse`.
-    func price(from prices: PricesResponse) -> Double {
+    /// Extracts the BTC price for this currency from a `PricesResponse`, or `nil` when
+    /// the response has no valid price for it (see `PricesResponse.price(for:)`).
+    func price(from prices: PricesResponse) -> Double? {
         prices.price(for: rawValue)
     }
 
     /// Formats a price value in this currency (locale-aware, no fractional digits).
-    func formattedPrice(_ value: Double) -> String {
-        MarketDataFormatter.fiatPrice(value, currencyCode: rawValue)
+    func formattedPrice(_ value: Double, locale: Locale = .current) -> String {
+        MarketDataFormatter.fiatPrice(value, currencyCode: rawValue, locale: locale)
+    }
+
+    /// The value of `sats` in this currency, formatted, or `nil` when `prices` has no
+    /// valid price for it: the caller then shows its unavailable state.
+    func formattedValue(ofSats sats: UInt64, prices: PricesResponse, locale: Locale = .current) -> String? {
+        guard let price = price(from: prices) else { return nil }
+        let btc = Double(sats) / 100_000_000.0
+        return formattedPrice(btc * price, locale: locale)
     }
 }
 

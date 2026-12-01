@@ -35,6 +35,12 @@ struct HomeUiState {
     /// The fiat currency the price widget shows, read from the user's preferences.
     var preferredFiatCurrency: FiatCurrency = .usd
 
+    /// The Bitcoin price in `preferredFiatCurrency`, or `nil` (placeholder shown) until
+    /// a price arrives or when the price for that currency is not valid (e.g. signet).
+    var fiatPrice: Double? {
+        bitcoinPrice.flatMap(preferredFiatCurrency.price(from:))
+    }
+
     #if WALLET_ENABLED
     /// Total wallet balance in BTC, computed by summing all persisted wallets.
     /// `nil` until the first successful fetch from SwiftData.
@@ -60,19 +66,25 @@ final class HomeViewModel: HomeViewModelProtocol {
     private let preferences: HomePreferencesStoring
     private let api: AlternativeMeAPIProtocol
     private let mempoolSpaceAPI: MempoolSpaceAPIProtocol
+    private let storage: PersistentStorable
 
     /// Loads only the saved preferences: data is fetched by `refresh()`, which the
     /// view calls when it appears, so nothing is fetched twice at launch.
+    ///
+    /// - Parameter storage: Caches the last prices (and holds the wallets whose
+    ///   balance the wallet card sums).
     init(
         uiState: HomeUiState = .init(),
         preferences: HomePreferencesStoring = UserDefaultsHomePreferences(),
         api: AlternativeMeAPIProtocol = AlternativeMeAPI.shared,
-        mempoolSpaceAPI: MempoolSpaceAPIProtocol = MempoolSpaceAPI.shared
+        mempoolSpaceAPI: MempoolSpaceAPIProtocol = MempoolSpaceAPI.shared,
+        storage: PersistentStorable = SwiftDataStorable.shared
     ) {
         self.uiState          = uiState
         self.preferences      = preferences
         self.api              = api
         self.mempoolSpaceAPI  = mempoolSpaceAPI
+        self.storage          = storage
         loadWidgets()
         self.uiState.preferredFiatCurrency = preferences.preferredFiatCurrency
     }
@@ -168,7 +180,7 @@ final class HomeViewModel: HomeViewModelProtocol {
     /// shows a value immediately, before the network fetch completes.
     @MainActor
     private func loadPersistedBitcoinPrice() async {
-        if let prices = try? await SwiftDataStorable.shared.fetch(
+        if let prices = try? await storage.fetch(
             PricesResponse.self,
             id: "bitcoin_prices"
         ) {
@@ -177,12 +189,19 @@ final class HomeViewModel: HomeViewModelProtocol {
         }
     }
 
+    /// Fetches the prices and caches them for the fiat balance views and the widget.
+    /// A response without any valid price (signet returns `-1`) is ignored, so it
+    /// never replaces the last good prices.
     @MainActor
     private func fetchBitcoinPrice() async {
         do {
             let prices = try await mempoolSpaceAPI.fetchPrices()
+            guard prices.hasValidPrice else {
+                Log.print.warning("Bitcoin price fetch returned no valid price; keeping the last one")
+                return
+            }
             uiState.bitcoinPrice = prices
-            try await SwiftDataStorable.shared.save(prices, id: "bitcoin_prices")
+            try await storage.save(prices, id: "bitcoin_prices")
             AppGroupStore.savePrices(prices)
         } catch {
             Log.print.error("Bitcoin price fetch failed: \(error.localizedDescription)")
@@ -196,7 +215,7 @@ final class HomeViewModel: HomeViewModelProtocol {
     @MainActor
     private func fetchWalletBalance() async {
         do {
-            let wallets: [Wallet] = try await SwiftDataStorable.shared.fetchAll(Wallet.self)
+            let wallets: [Wallet] = try await storage.fetchAll(Wallet.self)
             let total = wallets.reduce(0.0) { $0 + $1.balanceBTC }
             uiState.totalWalletBalanceBTC  = total
             uiState.totalWalletBalanceSats = wallets.reduce(0) { $0 + $1.balanceSats }

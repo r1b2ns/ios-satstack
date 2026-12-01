@@ -141,7 +141,28 @@ struct PricesResponse: Codable, Equatable {
     }
 
     /// The price in `currencyCode` (e.g. "EUR"), or the USD price for an unknown code.
-    func price(for currencyCode: String) -> Double {
+    ///
+    /// `nil` when that price is not a real price (see `isValidPrice(_:)`): some
+    /// networks report none, e.g. signet returns `-1` for every currency. Callers show
+    /// their unavailable or placeholder state instead of formatting it.
+    func price(for currencyCode: String) -> Double? {
+        let price = rawPrice(for: currencyCode)
+        return Self.isValidPrice(price) ? price : nil
+    }
+
+    /// `true` when at least one currency has a real price. A response without any is
+    /// not stored, so it never replaces the last good prices.
+    var hasValidPrice: Bool {
+        [usd, eur, gbp, cad, chf, aud, jpy].contains(where: Self.isValidPrice)
+    }
+
+    /// Whether `price` can be a Bitcoin price: finite and greater than zero.
+    static func isValidPrice(_ price: Double) -> Bool {
+        price.isFinite && price > 0
+    }
+
+    /// The price in `currencyCode` as decoded, valid or not.
+    private func rawPrice(for currencyCode: String) -> Double {
         switch currencyCode {
         case "EUR": return eur
         case "GBP": return gbp

@@ -39,8 +39,14 @@ enum WidgetDataFetcher {
     }
 
     /// Fetches and stores the Bitcoin price in every supported fiat currency.
+    ///
+    /// A response without any valid price (signet returns `-1`) fails the fetch, so it
+    /// is not stored and the widget falls back to the last good prices or "Unavailable".
     static func prices() async throws -> PricesResponse {
         let prices = try await fetch(PricesResponse.self, from: pricesURL)
+        guard prices.hasValidPrice else {
+            throw URLError(.cannotParseResponse)
+        }
         AppGroupStore.savePrices(prices)
         return prices
     }
