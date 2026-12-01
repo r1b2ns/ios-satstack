@@ -77,16 +77,25 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
             NetworkEndpoint(
                 name: "Esplora API",
                 url: NetworkConfig.esploraURL
-            ),
+            )
+        ]
+
+        #if WALLET_ENABLED
+        // Electrum is only used for wallet synchronisation.
+        endpoints.append(
             NetworkEndpoint(
                 name: "Electrum Server",
                 url: "ssl://\(NetworkConfig.electrumHost)"
-            ),
+            )
+        )
+        #endif
+
+        endpoints.append(
             NetworkEndpoint(
                 name: "Mempool Explorer",
                 url: NetworkConfig.mempoolExplorerURL
             )
-        ]
+        )
 
         // Mempool Monitor (custom server from Local.xcconfig)
         if let host = Bundle.main.infoDictionary?["MempoolMonitorHost"] as? String,

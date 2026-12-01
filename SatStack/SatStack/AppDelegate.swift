@@ -12,15 +12,17 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         NFX.sharedInstance().start()
         #endif
 
+        // Mirror the balance format to the App Group so the Live Activity uses it.
+        UserDefaults.standard.syncPreferredBalanceFormatToAppGroup()
+
+        #if WALLET_ENABLED
         // Log the current sync mode for debugging.
         let syncMode = UserDefaults.standard.preferredSyncMode
         Log.print.info("[App] SyncMode: \(syncMode.displayName) (\(syncMode.rawValue))")
 
-        // Mirror the balance format to the App Group so the Live Activity uses it.
-        UserDefaults.standard.syncPreferredBalanceFormatToAppGroup()
-
         // Register the background processing task for wallet synchronisation.
         BackgroundSyncManager.shared.registerBackgroundTask()
+        #endif
 
         // Resume push-token observation for transaction Live Activities that are
         // still on the Lock Screen from a previous launch.

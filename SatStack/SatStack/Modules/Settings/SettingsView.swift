@@ -51,7 +51,9 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
                 }
                 Section("Network") {
                     buildNetworkRow()
+                    #if WALLET_ENABLED
                     buildSyncModeRow()
+                    #endif
                 }
                 Section("Preferences") {
                     buildBalanceFormatRow()
@@ -63,7 +65,9 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
                     buildOpenSourceRow()
                 }
                 Section {
-//                    buildBuyMeACoffeeRow()
+                    #if WALLET_ENABLED
+                    buildBuyMeACoffeeRow()
+                    #endif
                     buildRateAppRow()
                 } header: {
                     Text("Support")
@@ -143,6 +147,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
         .foregroundStyle(.foreground)
     }
 
+    #if WALLET_ENABLED
     // MARK: - Sync Mode
 
     private func buildSyncModeRow() -> some View {
@@ -173,6 +178,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
         }
         .foregroundStyle(.foreground)
     }
+    #endif
 
     // MARK: - Balance Format
 
@@ -327,6 +333,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
         .foregroundStyle(.foreground)
     }
 
+    #if WALLET_ENABLED
     // MARK: - Buy Me a Coffee
 
     private func buildBuyMeACoffeeRow() -> some View {
@@ -357,6 +364,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
         }
         .foregroundStyle(.foreground)
     }
+    #endif
 
     // MARK: - Rate App
 
@@ -405,14 +413,18 @@ private extension View {
                 NetworkStatusView()
             case .openSourceSoftware:
                 OpenSourceView()
+            #if WALLET_ENABLED
             case .buyMeACoffee:
                 BuyMeACoffeeView()
+            #endif
             case .fiatCurrency:
                 FiatCurrencyView()
             case .balanceFormat:
                 BalanceFormatView()
+            #if WALLET_ENABLED
             case .syncMode:
                 SyncModeView()
+            #endif
             case .bitcoinWhitepaper:
                 BitcoinWhitepaperView()
             }

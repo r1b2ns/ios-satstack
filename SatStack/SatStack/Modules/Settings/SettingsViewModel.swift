@@ -156,6 +156,7 @@ extension UserDefaults {
     }
 }
 
+#if WALLET_ENABLED
 // MARK: - SyncMode
 
 /// The blockchain sync backend used for wallet synchronisation.
@@ -207,6 +208,7 @@ extension Notification.Name {
     /// Posted when the user changes the wallet sync mode in Settings.
     static let syncModeDidChange = Notification.Name("syncModeDidChange")
 }
+#endif
 
 // MARK: - Protocol
 
@@ -220,7 +222,9 @@ struct SettingsUiState {
     var hasAPNsToken: Bool = false
     var preferredCurrency: FiatCurrency = UserDefaults.standard.preferredFiatCurrency
     var preferredBalanceFormat: BalanceDisplayFormat = UserDefaults.standard.preferredBalanceFormat
+    #if WALLET_ENABLED
     var preferredSyncMode: SyncMode = UserDefaults.standard.preferredSyncMode
+    #endif
 }
 
 // MARK: - ViewModel
@@ -253,7 +257,9 @@ final class SettingsViewModel: SettingsViewModelProtocol {
             .sink { [weak self] _ in
                 self?.uiState.preferredCurrency = UserDefaults.standard.preferredFiatCurrency
                 self?.uiState.preferredBalanceFormat = UserDefaults.standard.preferredBalanceFormat
+                #if WALLET_ENABLED
                 self?.uiState.preferredSyncMode = UserDefaults.standard.preferredSyncMode
+                #endif
             }
             .store(in: &cancellables)
     }

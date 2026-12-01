@@ -60,9 +60,11 @@ enum NetworkConfig {
         URL(string: "\(mempoolExplorerURL)/tx/\(txid)")
     }
 
+    #if WALLET_ENABLED
     /// Electrum server `host:port` for the active network. Plain configuration:
     /// wallet sync builds its URL in `BDKNetworkConfig.electrumURL`, and the
     /// Network Status screen uses it for its reachability check.
+    /// Wallet-only, so it exists only when `WALLET_ENABLED` is set.
     static let electrumHost: String = {
         infoPlistValue(for: "BDKElectrumHost")
             ?? (isMainnet ? "electrum.blockstream.info:50002" : "mempool.space:60602")
@@ -71,5 +73,7 @@ enum NetworkConfig {
     // MARK: - Donation
 
     /// Bitcoin donation address injected from xcconfig via Info.plist.
+    /// The donation screen ships only when `WALLET_ENABLED` is set.
     static let bitcoinAddress: String = infoPlistValue(for: "BitcoinAddress") ?? ""
+    #endif
 }

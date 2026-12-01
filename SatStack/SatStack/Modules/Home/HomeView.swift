@@ -1,4 +1,5 @@
 import SwiftUI
+#if WALLET_ENABLED
 import TipKit
 
 // MARK: - Beta Tip
@@ -22,6 +23,7 @@ struct BetaWalletTip: Tip {
         Action(id: "see-more", title: "See more")
     }
 }
+#endif
 
 // MARK: - Factory
 
@@ -53,12 +55,16 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
 
     @ObservedObject var viewModel: ViewModel
     @EnvironmentObject private var coordinator: HomeCoordinator
+    #if WALLET_ENABLED
     @EnvironmentObject private var tabSelection: AppTabSelection
+    #endif
 
     /// The widget whose info sheet is currently being presented. `nil` = no sheet.
     @State private var infoItem: WidgetItem? = nil
 
+    #if WALLET_ENABLED
     private let betaTip = BetaWalletTip()
+    #endif
 
     init(viewModel: ViewModel) {
         self.viewModel = viewModel
@@ -99,7 +105,9 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
     private func buildGrid() -> some View {
         ScrollView {
             VStack(spacing: 12) {
-//                buildBetaTip()
+                #if WALLET_ENABLED
+                buildBetaTip()
+                #endif
                 ForEach(groupedRows, id: \.first?.id) { row in
                     buildWidgetRow(row)
                 }
@@ -111,6 +119,7 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
         }
     }
 
+    #if WALLET_ENABLED
     // MARK: - Beta tip
 
     @Environment(\.openURL) private var openURL
@@ -123,6 +132,7 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
         }
         .tipImageSize(CGSize(width: 24, height: 24))
     }
+    #endif
 
     /// Groups active widgets into rows for display.
     ///
@@ -178,11 +188,12 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
     // MARK: - Corner actions
 
     private func cornerAction(for item: WidgetItem) -> (() -> Void) {
+        #if WALLET_ENABLED
         if item == .walletBalance {
-            return { tabSelection.selectedTab = AppTabSelection.wallets }
-        } else {
-            return { infoItem = item }
+            return { tabSelection.selectedTab = .wallets }
         }
+        #endif
+        return { infoItem = item }
     }
 
     // MARK: - Empty state

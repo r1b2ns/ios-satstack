@@ -145,7 +145,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
 
         # ── Camera ────────────────────────────────────────────────────────
-        NSCameraUsageDescription: "Used to scan Bitcoin QR codes when sending a transaction."
+        # NSCameraUsageDescription is only needed by the wallet QR scanner, so it
+        # is set per configuration below (INFOPLIST_KEY_NSCameraUsageDescription).
 
         # ── Export compliance ─────────────────────────────────────────────
         # App uses only standard HTTPS/TLS — no non-exempt encryption.
@@ -155,6 +156,8 @@ targets:
         NSSupportsLiveActivities: true
 
         # ── Background tasks ─────────────────────────────────────────────
+        # Wallet sync only. XcodeGen `info.properties` can't vary per configuration,
+        # so Release still declares it although it never registers the task.
         BGTaskSchedulerPermittedIdentifiers:
           - space.underground.satstack.wallet-sync
 
@@ -203,15 +206,43 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+        # Merges INFOPLIST_KEY_* build settings into the Info.plist generated above,
+        # so a key can exist in one configuration only.
+        GENERATE_INFOPLIST_FILE: YES
       configs:
         Debug:
           # Use the blue-gradient Development icon for Debug builds
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
           # APNs sandbox entitlements for Debug / Ad-hoc builds
           CODE_SIGN_ENTITLEMENTS: SatStack/SatStackDEV.entitlements
+          # ── Wallet feature (signet) ──────────────────────────────────────
+          # Compiled and shown only in Debug. Release excludes every wallet
+          # source (EXCLUDED_SOURCE_FILE_NAMES) and the `#if WALLET_ENABLED`
+          # integration points.
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WALLET_ENABLED"
+          # Camera: only the wallet QR scanner (send flow) uses it.
+          INFOPLIST_KEY_NSCameraUsageDescription: "Used to scan Bitcoin QR codes when sending a transaction."
         Release:
           # APNs production entitlements for App Store / TestFlight builds
           CODE_SIGN_ENTITLEMENTS: SatStack/SatStackPRD.entitlements
+          # ── Wallet feature: not compiled into Release ────────────────────
+          # Every source that only exists for wallets (BDK, BitcoinUI, wallet sync,
+          # send flow, sync mode, donation screen). Keep in sync with WALLET_ENABLED.
+          # Patterns are fnmatch(3) on the full path and `*` (or `**`) does not cross
+          # `/`, so each folder depth needs its own entry: add one when nesting deeper.
+          EXCLUDED_SOURCE_FILE_NAMES:
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*"
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*/*"
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*/*/*"
+            - "$(SRCROOT)/SatStack/Modules/Wallets/*/*/*/*"
+            - "$(SRCROOT)/SatStack/Modules/SendBitcoin/*"
+            - "$(SRCROOT)/SatStack/Modules/SendBitcoin/*/*"
+            - "$(SRCROOT)/SatStack/Services/WalletService/*"
+            - "$(SRCROOT)/SatStack/Managers/WalletSyncManager.swift"
+            - "$(SRCROOT)/SatStack/Managers/BackgroundSyncManager.swift"
+            - "$(SRCROOT)/SatStack/Modules/Settings/SyncModeView.swift"
+            - "$(SRCROOT)/SatStack/Modules/Settings/BuyMeACoffeeView.swift"
+            - "$(SRCROOT)/Shared/WalletSyncActivityAttributes.swift"
 
     # ─── Widget extension embutido no app ────────────────────────────────────
     dependencies:
@@ -282,8 +313,14 @@ targets:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           CODE_SIGN_ENTITLEMENTS: SatStackWidget/SatStackWidget.entitlements
+          # Wallet sync Live Activity — Debug only (see the app target).
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WALLET_ENABLED"
         Release:
           CODE_SIGN_ENTITLEMENTS: SatStackWidget/SatStackWidget.entitlements
+          # Wallet sync Live Activity is not compiled into Release.
+          EXCLUDED_SOURCE_FILE_NAMES:
+            - "$(SRCROOT)/SatStackWidget/WalletSyncLiveActivity.swift"
+            - "$(SRCROOT)/Shared/WalletSyncActivityAttributes.swift"
 
 # ─────────────────────────────────────────────────────────────────────────────
   SatStackTests:

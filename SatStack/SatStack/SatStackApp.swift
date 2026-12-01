@@ -44,17 +44,19 @@ struct SatStackApp: App {
                             Image(systemName: "house.fill")
                         }
                     }
-                    .tag(AppTabSelection.home)
+                    .tag(AppTab.home)
 
-//                WalletsViewFactory.build()
-//                    .tabItem {
-//                        Label {
-//                            Text("Wallets")
-//                        } icon: {
-//                            Image(systemName: "creditcard")
-//                        }
-//                    }
-//                    .tag(AppTabSelection.wallets)
+                #if WALLET_ENABLED
+                WalletsViewFactory.build()
+                    .tabItem {
+                        Label {
+                            Text("Wallets")
+                        } icon: {
+                            Image(systemName: "creditcard")
+                        }
+                    }
+                    .tag(AppTab.wallets)
+                #endif
 
                 TransactionListViewFactory.build()
                     .tabItem {
@@ -64,7 +66,7 @@ struct SatStackApp: App {
                             Image(systemName: "list.bullet")
                         }
                     }
-                    .tag(AppTabSelection.watching)
+                    .tag(AppTab.watching)
 
                 SettingsViewFactory.build()
                     .tabItem {
@@ -74,7 +76,7 @@ struct SatStackApp: App {
                             Image(systemName: "gear")
                         }
                     }
-                    .tag(AppTabSelection.settings)
+                    .tag(AppTab.settings)
             }
             .environmentObject(tabSelection)
             .modelContainer(modelContainer)
@@ -98,7 +100,11 @@ struct SatStackApp: App {
 
         switch url.host {
         case "wallets":
-            tabSelection.selectedTab = AppTabSelection.wallets
+            #if WALLET_ENABLED
+            tabSelection.selectedTab = .wallets
+            #else
+            Log.print.warning("[DeepLink] Wallets are not available in this build, ignoring: \(url.absoluteString)")
+            #endif
         default:
             Log.print.warning("[DeepLink] Unhandled URL: \(url.absoluteString)")
         }

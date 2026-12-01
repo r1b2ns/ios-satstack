@@ -7,12 +7,14 @@ import SwiftUI
 /// icons, and a full-width "Continue" button at the bottom.
 struct WelcomeView: View {
 
-    @Environment(\.openURL) private var openURL
-
     /// Called when the user taps "Continue".
     let onContinue: () -> Void
 
+    #if WALLET_ENABLED
+    @Environment(\.openURL) private var openURL
+
     private let bdkURL = URL(string: "https://github.com/bitcoindevkit")!
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +29,9 @@ struct WelcomeView: View {
 
             Spacer()
 
+            #if WALLET_ENABLED
             buildDisclaimer()
+            #endif
             Spacer().frame(height: 12)
             buildContinueButton()
         }
@@ -62,12 +66,14 @@ struct WelcomeView: View {
                 description: "Live Bitcoin price, network fees, block height and market sentiment at a glance."
             )
 
-//            buildFeatureRow(
-//                icon: "key.fill",
-//                iconColor: .accentColor,
-//                title: "Self-Custody Wallets",
-//                description: "Create or import wallets. Your keys, your coins — always under your control."
-//            )
+            #if WALLET_ENABLED
+            buildFeatureRow(
+                icon: "key.fill",
+                iconColor: .accentColor,
+                title: "Self-Custody Wallets",
+                description: "Create or import wallets. Your keys, your coins — always under your control."
+            )
+            #endif
 
             buildFeatureRow(
                 icon: "bell.badge.fill",
@@ -112,8 +118,10 @@ struct WelcomeView: View {
         }
     }
 
+    #if WALLET_ENABLED
     // MARK: - Disclaimer
 
+    /// Credits Bitcoin Dev Kit, which powers the wallet feature.
     private func buildDisclaimer() -> some View {
         VStack(spacing: 4) {
             Text("Independent project powered by")
@@ -130,6 +138,7 @@ struct WelcomeView: View {
         }
         .padding(.bottom, 16)
     }
+    #endif
 
     // MARK: - Continue button
 

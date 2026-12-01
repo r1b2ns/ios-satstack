@@ -33,6 +33,7 @@ struct HomeUiState {
     /// `nil` until the first successful fetch.
     var bitcoinPrice: PricesResponse? = nil
 
+    #if WALLET_ENABLED
     /// Total wallet balance in BTC, computed by summing all persisted wallets.
     /// `nil` until the first successful fetch from SwiftData.
     var totalWalletBalanceBTC: Double? = nil
@@ -40,11 +41,12 @@ struct HomeUiState {
     /// Total wallet balance in satoshis, computed by summing all persisted wallets.
     /// `nil` until the first successful fetch from SwiftData.
     var totalWalletBalanceSats: UInt64? = nil
+    #endif
 
-    /// Widgets not yet present in the active list, derived automatically.
+    /// Widgets available in this build and not yet present in the active list.
     var availableWidgets: [WidgetItem] {
         let activeItems = Set(activeWidgets.map(\.item))
-        return WidgetItem.allCases.filter { !activeItems.contains($0) && $0 != .walletBalance }
+        return WidgetItem.allCases.filter { !activeItems.contains($0) && $0.isAvailable }
     }
 }
 
@@ -74,7 +76,9 @@ final class HomeViewModel: HomeViewModelProtocol {
         Task { @MainActor in await self.fetchRecommendedFees() }
         Task { @MainActor in await self.loadPersistedBitcoinPrice() }
         Task { @MainActor in await self.fetchBitcoinPrice() }
+        #if WALLET_ENABLED
         Task { @MainActor in await self.fetchWalletBalance() }
+        #endif
     }
 
     // MARK: - Actions
@@ -141,6 +145,7 @@ final class HomeViewModel: HomeViewModelProtocol {
             return item.mockType
 
         case .walletBalance:
+            #if WALLET_ENABLED
             if let sats = uiState.totalWalletBalanceSats {
                 return .custom(view: AnyView(
                     VStack(alignment: .leading, spacing: 6) {
@@ -157,6 +162,7 @@ final class HomeViewModel: HomeViewModelProtocol {
                     .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
                 ))
             }
+            #endif
             return item.mockType
         }
     }
@@ -197,7 +203,9 @@ final class HomeViewModel: HomeViewModelProtocol {
             group.addTask { await self.fetchHalvingInfo() }
             group.addTask { await self.fetchRecommendedFees() }
             group.addTask { await self.fetchBitcoinPrice() }
+            #if WALLET_ENABLED
             group.addTask { await self.fetchWalletBalance() }
+            #endif
         }
     }
 
@@ -290,6 +298,7 @@ final class HomeViewModel: HomeViewModelProtocol {
         }
     }
 
+    #if WALLET_ENABLED
     // MARK: - Wallet balance fetch
 
     /// Loads all persisted wallets from SwiftData and sums their `balanceBTC`.
@@ -304,12 +313,15 @@ final class HomeViewModel: HomeViewModelProtocol {
             Log.print.error("Wallet balance fetch failed: \(error.localizedDescription)")
         }
     }
+    #endif
 
     // MARK: - Persistence
 
+    /// Loads the saved layout, dropping widgets this build does not offer
+    /// (e.g. a wallet balance widget saved by a build with wallets enabled).
     private func loadWidgets() {
         if let saved: [WidgetConfiguration] = storage.object(forKey: storageKey) {
-            uiState.activeWidgets = saved
+            uiState.activeWidgets = saved.filter { $0.item.isAvailable }
         } else {
             uiState.activeWidgets = WidgetConfiguration.defaultActive
         }

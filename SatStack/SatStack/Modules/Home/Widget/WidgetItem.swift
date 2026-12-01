@@ -14,6 +14,20 @@ enum WidgetItem: String, CaseIterable, Codable, Hashable, Identifiable {
 
     var id: String { rawValue }
 
+    // MARK: - Availability
+
+    /// Whether this widget can be shown in the current build.
+    ///
+    /// `walletBalance` stays a case in every build so layouts saved by a build with
+    /// wallets still decode, but it is only offered when `WALLET_ENABLED` is set.
+    var isAvailable: Bool {
+        #if WALLET_ENABLED
+        return true
+        #else
+        return self != .walletBalance
+        #endif
+    }
+
     // MARK: - Display
 
     var displayName: String {
