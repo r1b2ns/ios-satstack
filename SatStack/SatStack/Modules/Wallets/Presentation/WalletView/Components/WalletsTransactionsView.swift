@@ -113,7 +113,7 @@ struct WalletsTransactionsView: View {
     }
 
     private func buildTransactionValue(_ tx: WalletTransaction) -> some View {
-        let sats = UInt64(abs(tx.valueBTC) * 100_000_000)
+        let sats = BitcoinAmount.sats(fromBitcoin: abs(tx.valueBTC))
         return HStack(spacing: 2) {
             Text(tx.isReceived ? "+" : "−")
             BalanceDisplayFormatView(sats: sats)

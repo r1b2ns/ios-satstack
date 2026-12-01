@@ -248,7 +248,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text("Available:")
-                BalanceDisplayFormatView(sats: UInt64(viewModel.wallet.balanceBTC * 100_000_000))
+                BalanceDisplayFormatView(sats: viewModel.wallet.balanceSats)
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
@@ -433,9 +433,8 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
     private func buildSummarySection() -> some View {
         if let selectedFee = viewModel.uiState.selectedFee,
            let feeSats = viewModel.estimatedFeeSats(for: selectedFee),
-           let amountBTC = parsedAmountBTC,
-           amountBTC > 0 {
-            let amountSats = UInt64(amountBTC * 100_000_000)
+           let amountSats = viewModel.amountSats,
+           amountSats > 0 {
             let totalSats = amountSats + UInt64(feeSats)
 
             Section {
@@ -499,15 +498,6 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
             PricesResponse.self,
             id: "bitcoin_prices"
         )
-    }
-
-    private var parsedAmountBTC: Double? {
-        let text = viewModel.uiState.amountText.replacingOccurrences(of: ",", with: ".")
-        guard !text.isEmpty, let value = Double(text) else { return nil }
-        switch amountFormat {
-        case .bitcoin, .fiat: return value
-        case .sats, .bip177:  return value / 100_000_000.0
-        }
     }
 
     // MARK: - Review button (bottom, styled like Receive/Send)

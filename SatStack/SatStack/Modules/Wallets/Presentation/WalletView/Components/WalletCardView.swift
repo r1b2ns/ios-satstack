@@ -193,7 +193,7 @@ struct WalletCardView: View {
     /// Falls back to the last persisted `wallet.balanceBTC` when no live balance is available.
     private var effectiveSats: UInt64 {
         if let sats = balanceSats { return sats }
-        return UInt64(wallet.balanceBTC * 100_000_000)
+        return wallet.balanceSats
     }
 }
 

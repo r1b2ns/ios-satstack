@@ -100,6 +100,10 @@ protocol SendBitcoinViewModelProtocol: ObservableObject {
     /// Returns the estimated fee cost in sats for the given option, or `nil` if fees haven't loaded.
     func estimatedFeeSats(for option: FeeOption) -> Int?
 
+    /// The entered amount in satoshis, parsed exactly in the user's balance unit,
+    /// or `nil` when the text is empty or not a valid amount.
+    var amountSats: UInt64? { get }
+
     /// True when all fields are valid and the form can be reviewed.
     var isFormValid: Bool { get }
 
@@ -133,24 +137,33 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     private let api: MempoolSpaceAPIProtocol
     private let monitorAPI: MempoolMonitorAPIProtocol
     private let liveActivityManager: any LiveActivityManaging
+    private let balanceFormat: () -> BalanceDisplayFormat
+    private let locale: Locale
 
     /// Average transaction size in virtual bytes for a typical
     /// single-input, two-output (P2WPKH) transaction.
     private let estimatedTxSizeVB: Int = 140
 
     /// `@MainActor` because it falls back to the main-actor-isolated `LiveActivityManager.shared`.
+    /// - Parameters:
+    ///   - balanceFormat: The unit the amount field is typed in (BTC, or sats for `.sats` / `.bip177`).
+    ///   - locale: Decides which decimal separator is accepted in BTC amounts.
     @MainActor
     init(
         wallet: Wallet,
         walletService: WalletServiceProtocol = WalletSyncManager.makeWalletService(),
         api: MempoolSpaceAPIProtocol = MempoolSpaceAPI.shared,
         monitorAPI: MempoolMonitorAPIProtocol = MempoolMonitorAPI.shared,
-        liveActivityManager: (any LiveActivityManaging)? = nil
+        liveActivityManager: (any LiveActivityManaging)? = nil,
+        balanceFormat: @escaping () -> BalanceDisplayFormat = { UserDefaults.standard.preferredBalanceFormat },
+        locale: Locale = .current
     ) {
         self.wallet = wallet
         self.walletService = walletService
         self.api = api
         self.monitorAPI = monitorAPI
+        self.balanceFormat = balanceFormat
+        self.locale = locale
         if let liveActivityManager {
             self.liveActivityManager = liveActivityManager
         } else {
@@ -225,20 +238,28 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
 
     // MARK: - Amount validation
 
+    /// The entered amount in satoshis, parsed exactly in the user's balance unit.
+    /// BTC input keeps up to 8 decimals; sats / BIP-177 input must be a whole number.
+    var amountSats: UInt64? {
+        switch balanceFormat() {
+        case .bitcoin, .fiat: return BitcoinAmount.parseBitcoin(uiState.amountText, locale: locale)
+        case .sats, .bip177:  return BitcoinAmount.parseSats(uiState.amountText)
+        }
+    }
+
     /// True when the entered amount exceeds the wallet's available balance.
     var isAmountExceedsBalance: Bool {
-        guard let amountBTC = parsedAmountBTC, amountBTC > 0 else { return false }
-        return amountBTC > wallet.balanceBTC
+        guard let amountSats, amountSats > 0 else { return false }
+        return amountSats > wallet.balanceSats
     }
 
     /// True when amount + selected fee exceeds the wallet's available balance.
     var isInsufficientFundsWithFee: Bool {
-        guard let amountBTC = parsedAmountBTC, amountBTC > 0 else { return false }
+        guard let amountSats, amountSats > 0 else { return false }
         guard !isAmountExceedsBalance else { return false } // Already caught by amount check
         guard let selectedFee = uiState.selectedFee,
               let feeSats = estimatedFeeSats(for: selectedFee) else { return false }
-        let feeBTC = Double(feeSats) / 100_000_000.0
-        return (amountBTC + feeBTC) > wallet.balanceBTC
+        return amountSats + UInt64(feeSats) > wallet.balanceSats
     }
 
     // MARK: - Form validation
@@ -246,7 +267,7 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     /// True when all fields are valid and the form can be reviewed.
     var isFormValid: Bool {
         let hasAddress = !uiState.address.isEmpty
-        let hasAmount = parsedAmountBTC != nil && (parsedAmountBTC ?? 0) > 0
+        let hasAmount = (amountSats ?? 0) > 0
         let hasFee = uiState.selectedFee != nil
         let hasFees = uiState.recommendedFees != nil
         let addressOk = isAddressValid
@@ -265,18 +286,9 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
 
     @MainActor
     func broadcastTransaction() async {
-        let text = uiState.amountText.replacingOccurrences(of: ",", with: ".")
-        guard let rawValue = Double(text),
+        guard let amountSats, amountSats > 0,
               let selectedFee = uiState.selectedFee,
               let rate = feeRate(for: selectedFee) else { return }
-
-        let amountBTC: Double
-        switch UserDefaults.standard.preferredBalanceFormat {
-        case .bitcoin, .fiat: amountBTC = rawValue
-        case .sats, .bip177:  amountBTC = rawValue / 100_000_000.0
-        }
-
-        let amountSats = UInt64(amountBTC * 100_000_000)
 
         uiState.isBroadcasting = true
         defer { uiState.isBroadcasting = false }
@@ -321,17 +333,6 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     }
 
     // MARK: - Private
-
-    /// The entered amount parsed as a BTC `Double`, or `nil` if invalid.
-    /// Converts from the user's preferred balance format (sats/BIP-177 → BTC).
-    private var parsedAmountBTC: Double? {
-        let text = uiState.amountText.replacingOccurrences(of: ",", with: ".")
-        guard !text.isEmpty, let value = Double(text) else { return nil }
-        switch UserDefaults.standard.preferredBalanceFormat {
-        case .bitcoin, .fiat: return value
-        case .sats, .bip177:  return value / 100_000_000.0
-        }
-    }
 
     /// Strips `bitcoin:` URI scheme and query parameters from a raw string,
     /// returning only the bare Bitcoin address.

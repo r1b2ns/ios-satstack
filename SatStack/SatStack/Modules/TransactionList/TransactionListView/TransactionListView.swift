@@ -225,7 +225,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
     @ViewBuilder
     private func buildValueLabel(_ valueBtc: Double?) -> some View {
         if let valueBtc {
-            BalanceDisplayFormatView(sats: UInt64(abs(valueBtc) * 100_000_000))
+            BalanceDisplayFormatView(sats: BitcoinAmount.sats(fromBitcoin: abs(valueBtc)))
                 .font(.body)
                 .fontWeight(.semibold)
         } else {

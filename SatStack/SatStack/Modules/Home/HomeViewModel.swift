@@ -308,7 +308,7 @@ final class HomeViewModel: HomeViewModelProtocol {
             let wallets: [Wallet] = try await SwiftDataStorable.shared.fetchAll(Wallet.self)
             let total = wallets.reduce(0.0) { $0 + $1.balanceBTC }
             uiState.totalWalletBalanceBTC  = total
-            uiState.totalWalletBalanceSats = wallets.reduce(0) { $0 + UInt64($1.balanceBTC * 100_000_000) }
+            uiState.totalWalletBalanceSats = wallets.reduce(0) { $0 + $1.balanceSats }
         } catch {
             Log.print.error("Wallet balance fetch failed: \(error.localizedDescription)")
         }

@@ -15,6 +15,10 @@ struct Wallet: Identifiable, Codable {
     /// Current balance in BTC. Updated and persisted after each successful sync.
     var balanceBTC: Double
 
+    /// `balanceBTC` in satoshis, rounded to the nearest satoshi.
+    /// Use this for any arithmetic or comparison instead of scaling the `Double`.
+    var balanceSats: UInt64 { BitcoinAmount.sats(fromBitcoin: balanceBTC) }
+
     /// BIP-39 mnemonic phrase (space-separated words). Nil for watch-only wallets.
     ///
     /// **Not encoded/decoded.** Loaded exclusively from the iOS Keychain after SwiftData

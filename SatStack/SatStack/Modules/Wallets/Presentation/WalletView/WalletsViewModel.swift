@@ -547,7 +547,7 @@ private extension WalletsViewModel {
             let wallets: [Wallet] = try await swiftDataStorage.fetchAll(Wallet.self)
             let total = wallets.reduce(0.0) { $0 + $1.balanceBTC }
             uiState.totalWalletBalanceBTC  = total
-            uiState.totalWalletBalanceSats = wallets.reduce(0) { $0 + UInt64($1.balanceBTC * 100_000_000) }
+            uiState.totalWalletBalanceSats = wallets.reduce(0) { $0 + $1.balanceSats }
         } catch {
             Log.print.error("Wallet balance fetch failed: \(error.localizedDescription)")
         }
@@ -575,8 +575,7 @@ private extension WalletsViewModel {
             // Seed per-wallet balances from the last persisted value so the UI
             // shows something immediately, even before the network sync completes.
             for wallet in stored where wallet.balanceBTC > 0 {
-                let sats = UInt64(wallet.balanceBTC * 100_000_000)
-                uiState.walletBalances[wallet.id] = sats
+                uiState.walletBalances[wallet.id] = wallet.balanceSats
             }
         } catch {
             Log.print.error("Failed to load wallets: \(error.localizedDescription)")

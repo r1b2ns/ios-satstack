@@ -224,16 +224,9 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
 
     // MARK: - Computed display values
 
-    /// The entered amount converted to satoshis based on the user's preferred balance format.
+    /// The entered amount in satoshis, parsed exactly by the view model.
     private var amountSats: UInt64 {
-        let text = viewModel.uiState.amountText.replacingOccurrences(of: ",", with: ".")
-        guard let rawValue = Double(text) else { return 0 }
-        let amountBTC: Double
-        switch UserDefaults.standard.preferredBalanceFormat {
-        case .bitcoin, .fiat: amountBTC = rawValue
-        case .sats, .bip177:  amountBTC = rawValue / 100_000_000.0
-        }
-        return UInt64(amountBTC * 100_000_000)
+        viewModel.amountSats ?? 0
     }
 
     /// Total cost (amount + estimated fee) in satoshis.
