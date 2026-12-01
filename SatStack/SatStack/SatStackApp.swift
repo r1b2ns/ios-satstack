@@ -26,7 +26,10 @@ struct SatStackApp: App {
             fatalError("Failed to create ModelContainer: \(error)")
         }
 
+        #if DEBUG
+        // Show every tip again on each debug launch; never wipe tip state in production.
         try? Tips.resetDatastore()
+        #endif
         try? Tips.configure()
     }
 
