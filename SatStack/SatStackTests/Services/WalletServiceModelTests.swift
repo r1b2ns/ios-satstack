@@ -72,6 +72,10 @@ final class WalletServiceModelTests: XCTestCase {
         XCTAssertEqual(Self.transaction(valueBTC: 0).formattedValue, "+₿ 0.00000")
     }
 
+    func test_transaction_formattedValue_sentKeepsItsMinusSignAfterTheSymbol() {
+        XCTAssertEqual(Self.transaction(valueBTC: -0.00067).formattedValue, "₿ -0.00067")
+    }
+
     func test_transaction_relativeDate_isRelativeToNow() {
         let recent = Self.transaction(valueBTC: 1, date: .now.addingTimeInterval(-2 * 3_600)).relativeDate
         let older = Self.transaction(valueBTC: 1, date: .now.addingTimeInterval(-3 * 86_400)).relativeDate
