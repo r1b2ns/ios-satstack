@@ -154,3 +154,16 @@ struct WelcomeView: View {
         }
     }
 }
+
+// MARK: - UserDefaults + welcome
+
+extension UserDefaults {
+    /// Key of the flag recording that the welcome screen was already shown.
+    static let hasSeenWelcomeKey = "hasSeenWelcome"
+
+    /// Whether the welcome screen was already shown (and dismissed) once.
+    var hasSeenWelcome: Bool {
+        get { bool(forKey: Self.hasSeenWelcomeKey) }
+        set { set(newValue, forKey: Self.hasSeenWelcomeKey) }
+    }
+}

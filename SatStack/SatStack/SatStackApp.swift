@@ -11,7 +11,7 @@ struct SatStackApp: App {
     @StateObject private var tabSelection = AppTabSelection()
 
     /// Controls the welcome screen shown on first launch.
-    @State private var showWelcome = !UserDefaults.standard.bool(forKey: "hasSeenWelcome")
+    @State private var showWelcome = !UserDefaults.standard.hasSeenWelcome
 
     /// Shared ModelContainer for SwiftData persistence.
     /// Created once at app launch from the versioned schema (`SatStackSchemaV1`).
@@ -81,14 +81,20 @@ struct SatStackApp: App {
             .onOpenURL { url in
                 handleDeepLink(url)
             }
-            .sheet(isPresented: $showWelcome) {
+            // Marked as seen on any dismissal: the Continue button or a swipe down.
+            .sheet(isPresented: $showWelcome, onDismiss: markWelcomeAsSeen) {
                 WelcomeView {
-                    UserDefaults.standard.set(true, forKey: "hasSeenWelcome")
                     showWelcome = false
                 }
                 .presentationDetents([.large])
             }
         }
+    }
+
+    // MARK: - Welcome
+
+    private func markWelcomeAsSeen() {
+        UserDefaults.standard.hasSeenWelcome = true
     }
 
     // MARK: - Deep Link
