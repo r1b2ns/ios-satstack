@@ -238,11 +238,12 @@ struct BDKWalletService: WalletServiceProtocol {
 
         let broadcastClient = EsploraClient(url: NetworkConfig.esploraURL)
         try broadcastClient.broadcast(transaction: tx)
-
-        // Persist the wallet state so the spent UTXOs are reflected.
-        _ = try bdkWallet.persist(persister: persister)
         let txidString = txid.description
         Log.print.info("[BDK] Transaction broadcast successfully: \(txidString)")
+
+        // From here on the transaction is on the network: nothing below may throw,
+        // or the user would be told the send failed and could send it again.
+        Self.recordBroadcastTransaction(tx, in: bdkWallet, persister: persister, txid: txidString)
 
         return txidString
     }
@@ -504,6 +505,32 @@ extension BDKWalletService {
             Self.resetFullScanFlag(for: walletId)
             Log.print.info("[BDK] Fresh wallet created and persisted: \(walletId.uuidString)")
             return (bdkWallet, freshPersister)
+        }
+    }
+
+    // MARK: - Broadcast bookkeeping
+
+    /// Records a just-broadcast transaction in the local wallet as unconfirmed and persists it.
+    ///
+    /// Without this the spent UTXOs keep looking unspent until the next sync, so another
+    /// send could select the same coins and conflict with (or replace) this transaction.
+    /// Also persists the change address revealed by `TxBuilder`.
+    ///
+    /// Never throws: the transaction is already broadcast, so a persistence failure is
+    /// only logged — the next sync picks the transaction up from the backend anyway.
+    static func recordBroadcastTransaction(
+        _ tx: BitcoinDevKit.Transaction,
+        in bdkWallet: BitcoinDevKit.Wallet,
+        persister: Persister,
+        txid: String
+    ) {
+        let lastSeen = UInt64(Date().timeIntervalSince1970)
+        bdkWallet.applyUnconfirmedTxs(unconfirmedTxs: [UnconfirmedTx(tx: tx, lastSeen: lastSeen)])
+        do {
+            _ = try bdkWallet.persist(persister: persister)
+            Log.print.info("[BDK] Broadcast transaction recorded as unconfirmed: \(txid)")
+        } catch {
+            Log.print.error("[BDK] Transaction \(txid) was broadcast but the wallet could not be persisted: \(error.localizedDescription)")
         }
     }
 

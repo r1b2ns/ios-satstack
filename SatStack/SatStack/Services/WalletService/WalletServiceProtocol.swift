@@ -201,6 +201,11 @@ protocol WalletServiceProtocol {
     /// Only wallets with signing capability (i.e. those created from a seed phrase)
     /// can broadcast transactions. Watch-only wallets will fail.
     ///
+    /// Once broadcast, the transaction is recorded in the local wallet as unconfirmed so
+    /// its inputs are no longer offered to a later send. Implementations must not throw
+    /// after a successful broadcast (e.g. when only persisting fails): a thrown error
+    /// tells the user the send failed and invites a duplicate send.
+    ///
     /// - Parameters:
     ///   - wallet: The wallet to send from (must have a mnemonic phrase).
     ///   - address: The recipient Bitcoin address.

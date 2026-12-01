@@ -137,6 +137,52 @@ final class SendBitcoinViewModelTests: XCTestCase {
         XCTAssertEqual(walletService.broadcastCalls.map(\.amountSats), [29_000_000])
     }
 
+    func test_broadcast_doubleTap_broadcastsOnce() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+        walletService.broadcastDelayNanoseconds = 200_000_000
+
+        async let first: Void = sut.broadcastTransaction()
+        async let second: Void = sut.broadcastTransaction()
+        _ = await (first, second)
+
+        XCTAssertEqual(walletService.broadcastCalls.count, 1)
+        XCTAssertEqual(sut.uiState.broadcastTxId, "spy_txid")
+        XCTAssertFalse(sut.uiState.isBroadcasting)
+    }
+
+    func test_broadcast_whileBroadcasting_isIgnored() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+        sut.uiState.isBroadcasting = true
+
+        await sut.broadcastTransaction()
+
+        XCTAssertTrue(walletService.broadcastCalls.isEmpty)
+    }
+
+    func test_broadcast_afterSuccess_neverSendsAgain() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+
+        await sut.broadcastTransaction()
+        await sut.broadcastTransaction()
+
+        XCTAssertEqual(walletService.broadcastCalls.count, 1)
+    }
+
+    func test_broadcast_failure_allowsRetryAndShowsError() async {
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "1000"
+        walletService.broadcastResult = .failure(WalletServiceError.broadcastFailed("rejected"))
+
+        await sut.broadcastTransaction()
+
+        XCTAssertTrue(sut.uiState.isBroadcastError)
+        XCTAssertNil(sut.uiState.broadcastTxId)
+        XCTAssertFalse(sut.uiState.isBroadcasting)
+    }
+
     func test_broadcast_invalidAmount_doesNotCallService() async {
         let sut = makeSUT(format: .bitcoin)
         sut.uiState.amountText = "0.123456789"

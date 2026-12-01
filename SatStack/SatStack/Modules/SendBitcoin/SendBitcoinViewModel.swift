@@ -286,6 +286,12 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
 
     @MainActor
     func broadcastTransaction() async {
+        // Re-entrancy guard: a double tap must never broadcast twice, and nothing
+        // may be sent again once this flow has produced a txid.
+        guard !uiState.isBroadcasting, uiState.broadcastTxId == nil else {
+            Log.print.warning("[SendBitcoin] Ignoring broadcast request: one is already in flight or done.")
+            return
+        }
         guard let amountSats, amountSats > 0,
               let selectedFee = uiState.selectedFee,
               let rate = feeRate(for: selectedFee) else { return }

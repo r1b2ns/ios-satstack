@@ -24,6 +24,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
         }
         .navigationTitle("Review Transaction")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(viewModel.uiState.isBroadcasting)
         .background(Color(.systemGroupedBackground))
         .onChange(of: viewModel.uiState.broadcastTxId) { _, txid in
             if txid != nil {

@@ -7,8 +7,9 @@ struct SendBitcoinViewFactory {
     /// Module entry point — manages coordinator and viewModel lifecycle internally.
     /// - Parameters:
     ///   - wallet: The wallet to send from.
-    ///   - onTransactionSent: Called after a successful broadcast so the caller
-    ///     can trigger a wallet sync or refresh.
+    ///   - onTransactionSent: Called once, right after a successful broadcast, so the
+    ///     caller can sync the wallet. It does not wait for the sheet to be dismissed,
+    ///     so it runs however the user leaves the flow.
     static func build(wallet: Wallet, onTransactionSent: @escaping () -> Void = {}) -> some View {
         SendBitcoinEntry(wallet: wallet, onTransactionSent: onTransactionSent)
     }
@@ -34,9 +35,13 @@ private struct SendBitcoinEntry: View {
     var body: some View {
         SendBitcoinView(viewModel: viewModel)
             .environmentObject(coordinator)
+            .onChange(of: viewModel.uiState.broadcastTxId) { _, txid in
+                if txid != nil {
+                    onTransactionSent()
+                }
+            }
             .onChange(of: viewModel.uiState.shouldDismiss) { _, shouldDismiss in
                 if shouldDismiss {
-                    onTransactionSent()
                     dismiss()
                 }
             }
@@ -66,6 +71,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Cancel") { dismiss() }
+                            .disabled(viewModel.uiState.isBroadcasting)
                     }
                 }
                 .fullScreenCover(isPresented: $viewModel.uiState.isPresentingScanner) {
@@ -92,6 +98,8 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        // A swipe-down mid-broadcast would hide the outcome of the send.
+        .interactiveDismissDisabled(viewModel.uiState.isBroadcasting)
         .task { await viewModel.loadFees() }
     .task { await loadPrices() }
     }
