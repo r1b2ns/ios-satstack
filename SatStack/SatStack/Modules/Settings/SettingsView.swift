@@ -70,7 +70,7 @@ private extension View {
             case .about:
                 AboutViewFactory.build()
             case .network:
-                NetworkStatusView()
+                NetworkStatusViewFactory.build()
             case .openSourceSoftware:
                 OpenSourceView()
             #if WALLET_ENABLED

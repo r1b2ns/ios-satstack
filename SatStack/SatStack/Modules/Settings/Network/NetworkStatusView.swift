@@ -1,5 +1,29 @@
 import SwiftUI
 
+// MARK: - Factory
+
+struct NetworkStatusViewFactory {
+    /// Screen entry point, pushed by the Settings module.
+    /// Returns a view that internally manages the lifecycle of its viewModel.
+    static func build() -> some View {
+        NetworkStatusEntry()
+    }
+}
+
+// MARK: - Entry point (@StateObject owner)
+
+/// Private view that holds the lifecycle of `viewModel`, ensuring it survives
+/// re-renders from the parent.
+private struct NetworkStatusEntry: View {
+    @StateObject private var viewModel = NetworkStatusViewModel()
+
+    var body: some View {
+        NetworkStatusView(viewModel: viewModel)
+    }
+}
+
+// MARK: - View
+
 /// Shows every network endpoint the app connects to with a live connection status indicator.
 ///
 /// Each row displays the endpoint name, its URL, and a coloured circle:
@@ -9,9 +33,13 @@ import SwiftUI
 ///
 /// The circle becomes a symbol when "Differentiate Without Color" is on, and VoiceOver
 /// reads the status in words.
-struct NetworkStatusView: View {
+struct NetworkStatusView<ViewModel: NetworkStatusViewModelProtocol>: View {
 
-    @StateObject private var viewModel = NetworkStatusViewModel()
+    @ObservedObject var viewModel: ViewModel
+
+    init(viewModel: ViewModel) {
+        self.viewModel = viewModel
+    }
 
     var body: some View {
         List {
