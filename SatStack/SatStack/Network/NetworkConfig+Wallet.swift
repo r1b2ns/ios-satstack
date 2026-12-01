@@ -12,11 +12,18 @@ extension NetworkConfig {
 
     /// Electrum server `host:port` for the active network. Plain configuration:
     /// wallet sync builds its URL in `BDKNetworkConfig.electrumURL`, and the
-    /// Network Status screen uses it for its reachability check.
-    static let electrumHost: String = {
-        infoPlistValue(for: "BDKElectrumHost")
+    /// Network Status screen checks it for reachability.
+    static let electrumHost: String = resolveElectrumHost(
+        infoDictionary: Bundle.main.infoDictionary,
+        isMainnet: isMainnet
+    )
+
+    /// The Electrum `host:port` named in `infoDictionary` (`BDKElectrumHost`), or the
+    /// default server of the network when there is none.
+    static func resolveElectrumHost(infoDictionary: [String: Any]?, isMainnet: Bool) -> String {
+        NetworkSettings.nonEmptyString(infoDictionary?["BDKElectrumHost"])
             ?? (isMainnet ? "electrum.blockstream.info:50002" : "mempool.space:60602")
-    }()
+    }
 
     // MARK: - Donation
 

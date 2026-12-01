@@ -61,10 +61,23 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
 
     @Published var uiState = NetworkStatusUiState()
 
+    private let prober: EndpointProbing
+
     // MARK: - Init
 
-    init() {
-        uiState.endpoints = buildEndpoints()
+    /// - Parameters:
+    ///   - settings: The network of the build, whose Esplora and explorer URLs are listed.
+    ///   - infoDictionary: The Info.plist values of the build: the push server
+    ///     (`MempoolMonitorScheme` / `MempoolMonitorHost`) and, with wallets, the
+    ///     Electrum server (`BDKElectrumHost`).
+    ///   - prober: Checks whether each endpoint is reachable.
+    init(
+        settings: NetworkSettings = NetworkConfig.current,
+        infoDictionary: [String: Any]? = Bundle.main.infoDictionary,
+        prober: EndpointProbing = NetworkEndpointProber()
+    ) {
+        self.prober = prober
+        uiState.endpoints = Self.buildEndpoints(settings: settings, infoDictionary: infoDictionary)
     }
 
     // MARK: - Connectivity
@@ -76,10 +89,11 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
             uiState.endpoints[index].status = .checking
         }
 
+        let prober = self.prober
         await withTaskGroup(of: (Int, ConnectionStatus).self) { group in
             for (index, endpoint) in uiState.endpoints.enumerated() {
                 group.addTask {
-                    (index, await Self.ping(endpoint))
+                    (index, await prober.status(of: endpoint))
                 }
             }
 
@@ -90,23 +104,24 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
         }
     }
 
-    // MARK: - Private
+    // MARK: - Endpoints
 
-    /// Builds the list of endpoints from current configuration.
-    private func buildEndpoints() -> [NetworkEndpoint] {
+    /// The endpoints the build connects to, for the given configuration.
+    static func buildEndpoints(settings: NetworkSettings, infoDictionary: [String: Any]?) -> [NetworkEndpoint] {
         var endpoints: [NetworkEndpoint] = [
             NetworkEndpoint(
                 name: "Esplora API",
-                url: NetworkConfig.esploraURL
+                url: settings.esploraURL
             )
         ]
 
         #if WALLET_ENABLED
         // Electrum is only used for wallet synchronisation.
+        let electrumHost = NetworkConfig.resolveElectrumHost(infoDictionary: infoDictionary, isMainnet: settings.isMainnet)
         endpoints.append(
             NetworkEndpoint(
                 name: String(localized: "Electrum Server"),
-                url: "ssl://\(NetworkConfig.electrumHost)"
+                url: "ssl://\(electrumHost)"
             )
         )
         #endif
@@ -114,14 +129,13 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
         endpoints.append(
             NetworkEndpoint(
                 name: String(localized: "Mempool Explorer"),
-                url: NetworkConfig.mempoolExplorerURL
+                url: settings.mempoolExplorerURL
             )
         )
 
         // Mempool Monitor push server (MEMPOOL_MONITOR_HOST in Configs/Debug|Release.xcconfig)
-        if let host = Bundle.main.infoDictionary?["MempoolMonitorHost"] as? String,
-           !host.isEmpty {
-            let scheme = Bundle.main.infoDictionary?["MempoolMonitorScheme"] as? String ?? "http"
+        if let host = NetworkSettings.nonEmptyString(infoDictionary?["MempoolMonitorHost"]) {
+            let scheme = NetworkSettings.nonEmptyString(infoDictionary?["MempoolMonitorScheme"]) ?? "http"
             endpoints.append(
                 NetworkEndpoint(
                     name: String(localized: "Push Notification Server"),
@@ -132,9 +146,23 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
 
         return endpoints
     }
+}
+
+// MARK: - Probing
+
+/// Checks whether an endpoint is reachable.
+///
+/// Behind a protocol so `NetworkStatusViewModel` can be tested without network calls.
+protocol EndpointProbing: Sendable {
+    func status(of endpoint: NetworkEndpoint) async -> ConnectionStatus
+}
+
+/// Probes endpoints over the network: a HEAD request for `http(s)` URLs and a TLS
+/// connection for Electrum-style `ssl://host:port` URLs, each with a 5 second timeout.
+struct NetworkEndpointProber: EndpointProbing {
 
     /// Checks connectivity for a single endpoint. Runs off the main actor.
-    private nonisolated static func ping(_ endpoint: NetworkEndpoint) async -> ConnectionStatus {
+    func status(of endpoint: NetworkEndpoint) async -> ConnectionStatus {
         if endpoint.url.hasPrefix("ssl://") {
             return await pingTCP(endpoint.url)
         } else {
@@ -143,7 +171,7 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
     }
 
     /// HTTP/HTTPS connectivity check via a lightweight HEAD request.
-    private nonisolated static func pingHTTP(_ urlString: String) async -> ConnectionStatus {
+    private func pingHTTP(_ urlString: String) async -> ConnectionStatus {
         guard let url = URL(string: urlString) else { return .disconnected }
 
         var request = URLRequest(url: url)
@@ -163,17 +191,23 @@ final class NetworkStatusViewModel: NetworkStatusViewModelProtocol {
         }
     }
 
-    /// TCP/TLS connectivity check for Electrum-style `ssl://host:port` endpoints.
-    private nonisolated static func pingTCP(_ urlString: String) async -> ConnectionStatus {
-        // Parse ssl://host:port
+    /// The host and port of an `ssl://host:port` URL, or `nil` when it has no valid port.
+    static func tcpTarget(from urlString: String) -> (host: String, port: NWEndpoint.Port)? {
         let stripped = urlString.replacingOccurrences(of: "ssl://", with: "")
         let parts = stripped.split(separator: ":")
         guard parts.count == 2,
               let portNumber = UInt16(parts[1]),
               let port = NWEndpoint.Port(rawValue: portNumber) else {
+            return nil
+        }
+        return (String(parts[0]), port)
+    }
+
+    /// TCP/TLS connectivity check for Electrum-style `ssl://host:port` endpoints.
+    private func pingTCP(_ urlString: String) async -> ConnectionStatus {
+        guard let (host, port) = Self.tcpTarget(from: urlString) else {
             return .disconnected
         }
-        let host = String(parts[0])
 
         return await withCheckedContinuation { continuation in
             let connection = NWConnection(
