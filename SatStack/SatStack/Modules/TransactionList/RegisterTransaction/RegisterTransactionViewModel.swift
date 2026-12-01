@@ -38,8 +38,9 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
     private let storage: PersistentStorable
 
     /// - Parameters:
-    ///   - tokenProvider: Supplies the APNs device token the backend pushes to.
-    ///   - tokenTimeout: How long to wait for a device token that has not arrived yet.
+    ///   - tokenProvider: Supplies the APNs device token for the alert push.
+    ///   - tokenTimeout: How long to wait for a device token that has not arrived yet,
+    ///     when notifications are allowed.
     init(
         uiState: RegisterTransactionUiState = .init(),
         tokenProvider: any APNsTokenProviding,
@@ -68,9 +69,10 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
 
     // MARK: - Messages
 
-    /// Shown when no APNs device token is available to register the watch with.
-    static let notificationsUnavailableMessage = String(
-        localized: "Notifications are unavailable, so this transaction can't be watched. Allow notifications for SatStack in Settings and try again."
+    /// Shown when there is neither an APNs device token nor a Live Activity token,
+    /// so nothing could ever tell the user about the transaction.
+    static let cannotWatchMessage = String(
+        localized: "Turn on notifications or Live Activities for SatStack in Settings to watch this transaction."
     )
 
     // MARK: - Validation
@@ -107,20 +109,25 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
         uiState.statusMessage = ""
         defer { uiState.isLoading = false }
 
-        // 1. The server pushes to the APNs device token: without one the watch could
-        //    never notify, so it is not registered at all.
-        guard let deviceToken = await tokenProvider.waitForToken(timeout: tokenTimeout),
-              !deviceToken.isEmpty else {
-            Log.print.warning("[RegisterTransaction] No APNs device token available, the watch was not registered.")
-            uiState.errorMessage = Self.notificationsUnavailableMessage
-            uiState.isShowingError = true
-            return
-        }
+        // 1. The device token for the alert push (optional for the server). It is only
+        //    awaited when notifications are allowed.
+        let deviceToken = await tokenProvider.deviceTokenForWatch(timeout: tokenTimeout)
 
         // 2. Start the Live Activity to obtain its push token.
         let activityToken = await liveActivityManager.start(txId: cleanTxid)
 
-        // 3. Register the transaction on the server.
+        // 3. Without either token nothing could ever tell the user about the transaction.
+        guard deviceToken != nil || !activityToken.isEmpty else {
+            Log.print.warning("[RegisterTransaction] No APNs device token and no Live Activity, the watch was not registered.")
+            uiState.errorMessage = Self.cannotWatchMessage
+            uiState.isShowingError = true
+            return
+        }
+        if deviceToken == nil {
+            Log.print.info("[RegisterTransaction] No APNs device token: only the Live Activity will be updated.")
+        }
+
+        // 4. Register the transaction on the server.
         do {
             let response = try await api.watchTransaction(
                 txId: cleanTxid,
@@ -129,10 +136,10 @@ final class RegisterTransactionViewModel: @MainActor RegisterTransactionViewMode
             )
             uiState.transaction = response
 
-            // 4. Update the Live Activity with the real data from the server.
+            // 5. Update the Live Activity with the real data from the server.
             await liveActivityManager.update(with: response)
 
-            // 5. Persist the transaction locally (skip if already saved).
+            // 6. Persist the transaction locally (skip if already saved).
             let alreadySaved = (try? await storage.fetch(WatchTransactionResponse.self, id: cleanTxid)) != nil
             if !alreadySaved {
                 try? await storage.save(response, id: cleanTxid)

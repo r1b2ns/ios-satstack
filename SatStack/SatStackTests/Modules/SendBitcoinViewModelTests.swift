@@ -19,7 +19,7 @@ final class SendBitcoinViewModelTests: XCTestCase {
         walletService = SpyWalletService()
         liveActivityManager = StubLiveActivityManager()
         authenticator = StubDeviceOwnerAuthenticator(result: .authenticated)
-        tokenProvider = StubAPNsTokenProvider(token: "device-token")
+        tokenProvider = StubAPNsTokenProvider(deviceToken: "device-token")
         monitorNetwork = MockNetworkManager()
         monitorNetwork.stubbedError = HTTPError.notFound
     }
@@ -439,8 +439,27 @@ final class SendBitcoinViewModelTests: XCTestCase {
         XCTAssertFalse(sut.uiState.isMonitoringError)
     }
 
-    func test_broadcast_withoutDeviceToken_doesNotRegisterTheWatch_andExplains() async {
-        tokenProvider.token = nil
+    func test_broadcast_withoutDeviceToken_withActivityToken_registersTheWatchWithoutNotice() async throws {
+        tokenProvider.deviceToken = nil
+        tokenProvider.allowsAlerts = false
+        liveActivityManager.activityToken = "activity-token"
+        let sut = makeSUT(format: .sats)
+        sut.uiState.amountText = "10000"
+        await sut.prepareTransaction()
+
+        await sut.broadcastTransaction()
+
+        XCTAssertTrue(tokenProvider.requestedTimeouts.isEmpty, "No wait when alerts cannot reach the user")
+        XCTAssertEqual(monitorNetwork.callCount, 1)
+        let body = try XCTUnwrap(monitorNetwork.capturedRequests.first?.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertNil(json["deviceToken"])
+        XCTAssertEqual(json["activityToken"] as? String, "activity-token")
+        XCTAssertFalse(sut.uiState.isMonitoringError)
+    }
+
+    func test_broadcast_withoutAnyToken_doesNotRegisterTheWatch_andExplains() async {
+        tokenProvider.deviceToken = nil
         let sut = makeSUT(format: .sats)
         sut.uiState.amountText = "10000"
         await sut.prepareTransaction()
@@ -448,8 +467,7 @@ final class SendBitcoinViewModelTests: XCTestCase {
         await sut.broadcastTransaction()
 
         XCTAssertEqual(sut.uiState.broadcastTxId, "spy_txid", "The transaction itself was sent")
-        XCTAssertEqual(monitorNetwork.callCount, 0, "A watch without a device token can never notify")
-        XCTAssertTrue(liveActivityManager.startedTxIds.isEmpty)
+        XCTAssertEqual(monitorNetwork.callCount, 0, "Nothing could tell the user when it confirms")
         XCTAssertTrue(sut.uiState.isMonitoringError)
         XCTAssertEqual(sut.uiState.monitoringErrorMessage, SendBitcoinViewModel.monitoringUnavailableMessage)
         XCTAssertFalse(sut.uiState.isBroadcastError)

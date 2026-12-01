@@ -110,23 +110,26 @@ final class LiveActivityManagerTests: XCTestCase {
     }
 
     @MainActor
-    func test_handlePushToken_skipsWhenDeviceTokenIsMissing() async {
+    func test_handlePushToken_withoutDeviceToken_reRegistersTheActivityTokenAlone() async throws {
         storage.set("old-token", forKey: Self.tokenKey)
         let sut = makeSUT(deviceToken: nil)
 
         await sut.handlePushToken("new-token", txId: Self.txId)
 
-        XCTAssertEqual(mockNetwork.callCount, 0, "An empty device token must never be sent")
-        XCTAssertEqual(storage.string(forKey: Self.tokenKey), "old-token", "Kept so the next update retries")
+        XCTAssertEqual(mockNetwork.callCount, 1, "The Live Activity must keep updating after a rotation")
+        let body = try capturedBody()
+        XCTAssertEqual(body["activityToken"] as? String, "new-token")
+        XCTAssertNil(body["deviceToken"], "No device token is sent, not even an empty one")
     }
 
     @MainActor
-    func test_handlePushToken_skipsWhenDeviceTokenIsEmpty() async {
+    func test_handlePushToken_withEmptyDeviceToken_omitsIt() async throws {
         let sut = makeSUT(deviceToken: "")
 
         await sut.handlePushToken("new-token", txId: Self.txId)
 
-        XCTAssertEqual(mockNetwork.callCount, 0)
+        XCTAssertEqual(mockNetwork.callCount, 1)
+        XCTAssertNil(try capturedBody()["deviceToken"])
     }
 
     @MainActor

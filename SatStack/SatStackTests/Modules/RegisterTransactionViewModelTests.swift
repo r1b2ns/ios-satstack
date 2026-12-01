@@ -2,7 +2,8 @@ import SwiftData
 import XCTest
 @testable import SatStack
 
-/// Covers how the "Watch Transaction" flow handles the APNs device token.
+/// Covers how the "Watch Transaction" flow uses the APNs device token and the
+/// Live Activity token when registering a watch.
 @MainActor
 final class RegisterTransactionViewModelTests: XCTestCase {
 
@@ -30,7 +31,7 @@ final class RegisterTransactionViewModelTests: XCTestCase {
         network = MockNetworkManager()
         network.stubbedResponseData = Self.watchResponseJSON
         liveActivityManager = StubLiveActivityManager()
-        tokenProvider = StubAPNsTokenProvider(token: nil)
+        tokenProvider = StubAPNsTokenProvider(deviceToken: nil)
         container = try ModelContainer(
             for: PersistedItem.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
@@ -65,51 +66,52 @@ final class RegisterTransactionViewModelTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
     }
 
-    // MARK: - No device token
+    // MARK: - Notifications not allowed
 
-    func test_watchTransaction_withoutDeviceToken_doesNotCallBackend() async {
+    func test_deniedNotifications_withActivityToken_registersWithoutDeviceToken_withoutWaiting() async throws {
+        tokenProvider.allowsAlerts = false
+        liveActivityManager.activityToken = "activity-token"
         let sut = makeSUT()
 
         await sut.watchTransaction()
 
-        XCTAssertEqual(network.callCount, 0, "A watch without a device token can never notify")
-        XCTAssertTrue(liveActivityManager.startedTxIds.isEmpty)
+        XCTAssertTrue(tokenProvider.requestedTimeouts.isEmpty, "No wait when alerts cannot reach the user")
+        XCTAssertEqual(network.callCount, 1)
+        let body = try capturedBody()
+        XCTAssertNil(body["deviceToken"], "No device token is sent, not even an empty one")
+        XCTAssertEqual(body["activityToken"] as? String, "activity-token")
+        XCTAssertFalse(sut.uiState.isShowingError)
+        XCTAssertTrue(sut.uiState.statusIsSuccess)
     }
 
-    func test_watchTransaction_withoutDeviceToken_showsNotificationsUnavailableError() async {
+    func test_deniedNotifications_withKnownDeviceToken_sendsItWithoutWaiting() async throws {
+        tokenProvider.allowsAlerts = false
+        tokenProvider.deviceToken = "known-token"
         let sut = makeSUT()
 
         await sut.watchTransaction()
 
-        XCTAssertTrue(sut.uiState.isShowingError)
-        XCTAssertEqual(sut.uiState.errorMessage, RegisterTransactionViewModel.notificationsUnavailableMessage)
-        XCTAssertFalse(sut.uiState.isLoading)
-        XCTAssertFalse(sut.uiState.statusIsSuccess)
-        XCTAssertFalse(sut.uiState.shouldDismiss)
+        XCTAssertTrue(tokenProvider.requestedTimeouts.isEmpty)
+        XCTAssertEqual(try capturedBody()["deviceToken"] as? String, "known-token")
     }
 
-    func test_watchTransaction_withEmptyDeviceToken_doesNotCallBackend() async {
-        tokenProvider.token = ""
-        let sut = makeSUT()
+    // MARK: - Notifications allowed
 
-        await sut.watchTransaction()
-
-        XCTAssertEqual(network.callCount, 0)
-        XCTAssertTrue(sut.uiState.isShowingError)
-    }
-
-    func test_watchTransaction_waitsForTokenWithConfiguredTimeout() async {
+    func test_authorizedNotifications_waitsForLateToken_andSendsIt() async throws {
+        tokenProvider.allowsAlerts = true
+        tokenProvider.tokenArrivingDuringWait = "late-token"
         let sut = makeSUT()
 
         await sut.watchTransaction()
 
         XCTAssertEqual(tokenProvider.requestedTimeouts, [.milliseconds(10)])
+        XCTAssertEqual(network.callCount, 1)
+        XCTAssertEqual(try capturedBody()["deviceToken"] as? String, "late-token")
+        XCTAssertFalse(sut.uiState.isShowingError)
     }
 
-    // MARK: - Device token available
-
-    func test_watchTransaction_withDeviceToken_sendsIt() async throws {
-        tokenProvider.token = "device-token"
+    func test_withDeviceToken_sendsIt() async throws {
+        tokenProvider.deviceToken = "device-token"
         let sut = makeSUT()
 
         await sut.watchTransaction()
@@ -119,7 +121,32 @@ final class RegisterTransactionViewModelTests: XCTestCase {
         XCTAssertEqual(body["deviceToken"] as? String, "device-token")
         XCTAssertEqual(body["txId"] as? String, Self.txId)
         XCTAssertEqual(liveActivityManager.startedTxIds, [Self.txId])
-        XCTAssertFalse(sut.uiState.isShowingError)
         XCTAssertTrue(sut.uiState.statusIsSuccess)
+    }
+
+    // MARK: - Neither token
+
+    func test_noDeviceTokenAndNoActivityToken_showsErrorAndDoesNotCallBackend() async {
+        tokenProvider.allowsAlerts = true
+        let sut = makeSUT()
+
+        await sut.watchTransaction()
+
+        XCTAssertEqual(network.callCount, 0, "Nothing could ever tell the user about this watch")
+        XCTAssertTrue(sut.uiState.isShowingError)
+        XCTAssertEqual(sut.uiState.errorMessage, RegisterTransactionViewModel.cannotWatchMessage)
+        XCTAssertFalse(sut.uiState.isLoading)
+        XCTAssertFalse(sut.uiState.statusIsSuccess)
+        XCTAssertFalse(sut.uiState.shouldDismiss)
+    }
+
+    func test_emptyDeviceTokenAndNoActivityToken_isTreatedAsNoToken() async {
+        tokenProvider.deviceToken = ""
+        let sut = makeSUT()
+
+        await sut.watchTransaction()
+
+        XCTAssertEqual(network.callCount, 0)
+        XCTAssertTrue(sut.uiState.isShowingError)
     }
 }

@@ -190,6 +190,17 @@ final class MempoolMonitorAPITests: XCTestCase {
         )
     }
 
+    // MARK: - Optional device token
+
+    func test_watchTransaction_withoutDeviceToken_omitsKeyFromPayload() async throws {
+        try await sut.watchTransaction(txId: "txid_abc", deviceToken: nil, activityToken: "live_token_123")
+
+        let body = try requestBody()
+        XCTAssertNil(body["deviceToken"], "A missing device token is omitted, never sent as an empty string")
+        XCTAssertEqual(body["activityToken"] as? String, "live_token_123")
+        XCTAssertEqual(body["txId"] as? String, "txid_abc")
+    }
+
     // MARK: - Invalid configuration
 
     func test_watchTransaction_withoutValidBaseURL_throwsInvalidURL() async {

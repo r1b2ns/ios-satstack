@@ -121,7 +121,8 @@ struct SendBitcoinUiState {
     /// True when the broadcast failed and an error alert should be shown.
     var isBroadcastError: Bool = false
 
-    /// Why the sent transaction is not being watched for confirmations, or `nil`.
+    /// Why the sent transaction is not being watched for confirmations (no device token
+    /// and no Live Activity), or `nil`.
     var monitoringErrorMessage: String? = nil
 
     /// True when the transaction was sent but could not be watched, and an alert should be shown.
@@ -241,16 +242,18 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     /// added to the fee, or the estimate moved since the form was filled).
     static let highFeeRateMultiplier: Double = 2
 
-    /// Shown when the sent transaction cannot be watched because no APNs device token is available.
+    /// Shown after a broadcast when there is neither an APNs device token nor a Live
+    /// Activity token, so nothing could tell the user when the transaction confirms.
     static let monitoringUnavailableMessage = String(
-        localized: "Notifications are unavailable, so you won't be notified when this transaction confirms. Allow notifications for SatStack in Settings to be notified next time."
+        localized: "Your transaction was sent, but it can't be watched. Turn on notifications or Live Activities for SatStack in Settings to watch the next one."
     )
 
     /// `@MainActor` because it falls back to the main-actor-isolated `LiveActivityManager.shared`
     /// and `APNsTokenManager.shared`.
     /// - Parameters:
-    ///   - tokenProvider: Supplies the APNs device token the monitor server pushes to.
-    ///   - tokenTimeout: How long to wait for a device token that has not arrived yet.
+    ///   - tokenProvider: Supplies the APNs device token for the alert push.
+    ///   - tokenTimeout: How long to wait for a device token that has not arrived yet,
+    ///     when notifications are allowed.
     ///   - balanceFormat: The unit the amount field is typed in (BTC, or sats for `.sats` / `.bip177`).
     ///   - locale: Decides which decimal separator is accepted in BTC amounts.
     @MainActor
@@ -527,18 +530,22 @@ final class SendBitcoinViewModel: SendBitcoinViewModelProtocol {
     /// Starts a Live Activity and registers the transaction with the Mempool Monitor server.
     /// Does not persist anything to SwiftData — monitoring only.
     ///
-    /// Without an APNs device token the server could never notify, so nothing is
-    /// registered and the user is told the transaction is not being watched.
+    /// The APNs device token (for the alert push) is optional: without it only the Live
+    /// Activity is updated. Only with neither token is nothing registered, and the user
+    /// is told the transaction is not being watched.
     @MainActor
     private func startMonitoring(txId: String) async {
-        guard let deviceToken = await tokenProvider.waitForToken(timeout: tokenTimeout),
-              !deviceToken.isEmpty else {
-            Log.print.warning("[SendBitcoin] No APNs device token available, the transaction is not monitored.")
+        let deviceToken = await tokenProvider.deviceTokenForWatch(timeout: tokenTimeout)
+        let activityToken = await liveActivityManager.start(txId: txId)
+        guard deviceToken != nil || !activityToken.isEmpty else {
+            Log.print.warning("[SendBitcoin] No APNs device token and no Live Activity, the transaction is not monitored.")
             uiState.monitoringErrorMessage = Self.monitoringUnavailableMessage
             uiState.isMonitoringError = true
             return
         }
-        let activityToken = await liveActivityManager.start(txId: txId)
+        if deviceToken == nil {
+            Log.print.info("[SendBitcoin] No APNs device token: only the Live Activity will be updated.")
+        }
         do {
             let response = try await monitorAPI.watchTransaction(
                 txId: txId,

@@ -1,35 +1,35 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Notifications are unavailable, so this transaction can't be watched. Allow notifications for SatStack in Settings and try again." : {
-      "comment" : "RegisterTransactionViewModel — error shown when no APNs device token is available to watch a transaction",
-      "localizations" : {
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As notificações não estão disponíveis, então esta transação não pode ser monitorada. Permita as notificações do SatStack nos Ajustes e tente novamente."
-          }
-        }
-      }
-    },
-    "Notifications are unavailable, so you won't be notified when this transaction confirms. Allow notifications for SatStack in Settings to be notified next time." : {
-      "comment" : "SendBitcoinViewModel — alert message when a sent transaction can't be watched because no APNs device token is available",
-      "localizations" : {
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As notificações não estão disponíveis, então você não será avisado quando esta transação for confirmada. Permita as notificações do SatStack nos Ajustes para ser avisado da próxima vez."
-          }
-        }
-      }
-    },
-    "Notifications Unavailable" : {
+    "Transaction Not Watched" : {
       "comment" : "SendBitcoinView — alert title when a sent transaction can't be watched for confirmations",
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notificações Indisponíveis"
+            "value" : "Transação Não Monitorada"
+          }
+        }
+      }
+    },
+    "Turn on notifications or Live Activities for SatStack in Settings to watch this transaction." : {
+      "comment" : "RegisterTransactionViewModel — error shown when there is neither an APNs device token nor a Live Activity to watch a transaction with",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative as notificações ou as Atividades ao Vivo do SatStack nos Ajustes para monitorar esta transação."
+          }
+        }
+      }
+    },
+    "Your transaction was sent, but it can't be watched. Turn on notifications or Live Activities for SatStack in Settings to watch the next one." : {
+      "comment" : "SendBitcoinViewModel — alert message after a broadcast when there is neither an APNs device token nor a Live Activity to watch the transaction with",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua transação foi enviada, mas não pode ser monitorada. Ative as notificações ou as Atividades ao Vivo do SatStack nos Ajustes para monitorar a próxima."
           }
         }
       }

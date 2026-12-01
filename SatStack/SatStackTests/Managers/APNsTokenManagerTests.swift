@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 @testable import SatStack
 
@@ -37,6 +38,49 @@ final class APNsTokenManagerTests: XCTestCase {
         XCTAssertEqual(sut.deviceToken, "good-token")
         XCTAssertEqual(storage.string(forKey: Self.tokenKey), "good-token")
         XCTAssertEqual(APNsTokenManager(storage: storage).deviceToken, "good-token", "The token must survive a relaunch")
+    }
+
+    // MARK: - Authorization
+
+    func test_allowsAlerts_onlyForAuthorizationsThatShowAlerts() {
+        XCTAssertTrue(APNsTokenManager.allowsAlerts(.authorized))
+        XCTAssertTrue(APNsTokenManager.allowsAlerts(.provisional))
+        XCTAssertTrue(APNsTokenManager.allowsAlerts(.ephemeral))
+        XCTAssertFalse(APNsTokenManager.allowsAlerts(.denied))
+        XCTAssertFalse(APNsTokenManager.allowsAlerts(.notDetermined))
+    }
+
+    // MARK: - deviceTokenForWatch
+
+    func test_deviceTokenForWatch_denied_returnsAtOnceWithoutWaiting() async {
+        let sut = APNsTokenManager(storage: storage, authorizationStatus: { .denied })
+        let clock = ContinuousClock()
+        let start = clock.now
+
+        let token = await sut.deviceTokenForWatch(timeout: .seconds(30))
+
+        XCTAssertNil(token)
+        XCTAssertLessThan(clock.now - start, .seconds(5), "Must not wait for a token when alerts are denied")
+    }
+
+    func test_deviceTokenForWatch_notDetermined_returnsKnownTokenAtOnce() async {
+        storage.set("stored-token", forKey: Self.tokenKey)
+        let sut = APNsTokenManager(storage: storage, authorizationStatus: { .notDetermined })
+
+        let token = await sut.deviceTokenForWatch(timeout: .seconds(30))
+
+        XCTAssertEqual(token, "stored-token")
+    }
+
+    func test_deviceTokenForWatch_authorized_waitsForLateToken() async {
+        let sut = APNsTokenManager(storage: storage, authorizationStatus: { .authorized })
+
+        async let waited = sut.deviceTokenForWatch(timeout: .seconds(30))
+        try? await Task.sleep(for: .milliseconds(100))
+        sut.saveToken("late-token")
+
+        let token = await waited
+        XCTAssertEqual(token, "late-token")
     }
 
     // MARK: - waitForToken

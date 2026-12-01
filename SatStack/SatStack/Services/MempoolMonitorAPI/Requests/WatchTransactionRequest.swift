@@ -29,7 +29,7 @@ struct WatchTransactionRequest: Requestable {
     let baseURL:       URL
     let apiKey:        String
     let txId:          String
-    let deviceToken:   String
+    let deviceToken:   String?  // nil → omitted from JSON by the encoder
     let activityToken: String?  // nil → omitted from JSON by the encoder
 
     // MARK: - Requestable
@@ -50,7 +50,7 @@ struct WatchTransactionRequest: Requestable {
 
     private struct Payload: Encodable {
         let txId:          String
-        let deviceToken:   String
+        let deviceToken:   String?  // `nil` → key absent from JSON (the server treats it as optional)
         let activityToken: String?  // `nil` → key absent from JSON
     }
 }

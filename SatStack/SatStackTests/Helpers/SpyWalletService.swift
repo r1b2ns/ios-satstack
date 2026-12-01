@@ -139,11 +139,14 @@ final class SpyWalletService: WalletServiceProtocol {
 /// `LiveActivityManaging` stub that never touches ActivityKit.
 final class StubLiveActivityManager: LiveActivityManaging {
 
+    /// The push token `start(txId:)` returns; empty means no Live Activity was started.
+    var activityToken = ""
+
     private(set) var startedTxIds: [String] = []
 
     func start(txId: String) async -> String {
         startedTxIds.append(txId)
-        return ""
+        return activityToken
     }
 
     func update(with response: WatchTransactionResponse) async {}

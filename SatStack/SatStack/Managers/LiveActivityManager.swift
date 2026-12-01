@@ -199,12 +199,9 @@ final class LiveActivityManager: LiveActivityManaging {
               tokenHex != registeredToken(for: txId),
               tokensBeingRegistered[txId] != tokenHex else { return }
 
-        // Never register an empty device token. The previous push token stays stored,
-        // so the next token update or launch tries again.
-        guard let deviceToken = deviceTokenProvider(), !deviceToken.isEmpty else {
-            Log.print.warning("[LiveActivity] No APNs device token available, push token not re-registered.")
-            return
-        }
+        // The device token is optional for the server (it only drives the alert push):
+        // without one the activity token is re-registered alone, never as "".
+        let deviceToken = deviceTokenProvider().flatMap { $0.isEmpty ? nil : $0 }
 
         tokensBeingRegistered[txId] = tokenHex
         defer { tokensBeingRegistered[txId] = nil }

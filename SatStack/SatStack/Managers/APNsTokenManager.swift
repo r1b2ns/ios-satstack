@@ -1,14 +1,43 @@
 import Foundation
+import UserNotifications
 
 // MARK: - Protocol
 
-/// Supplies the APNs device token the backend needs to push transaction updates.
+/// Supplies the APNs device token the backend uses for the alert push of a watched
+/// transaction. The token is optional for the backend: without one it only updates
+/// the Live Activity.
 @MainActor
 protocol APNsTokenProviding: AnyObject {
+
+    /// The last known device token, or `nil`.
+    var deviceToken: String? { get }
+
+    /// Whether notification authorization lets alerts reach the user
+    /// (authorized, provisional or ephemeral).
+    func canReceiveAlerts() async -> Bool
 
     /// Returns the APNs device token, waiting up to `timeout` for APNs to deliver one
     /// when none is known yet. Returns `nil` when no token arrived in time.
     func waitForToken(timeout: Duration) async -> String?
+}
+
+extension APNsTokenProviding {
+
+    /// The device token to register a watch with, or `nil` to register without one.
+    ///
+    /// A token that has not arrived yet is awaited for up to `timeout`, but only when
+    /// alerts can reach the user: with notifications denied or not determined yet the
+    /// known token (if any) is returned at once, without waiting.
+    func deviceTokenForWatch(timeout: Duration) async -> String? {
+        let token: String?
+        if await canReceiveAlerts() {
+            token = await waitForToken(timeout: timeout)
+        } else {
+            token = deviceToken
+        }
+        guard let token, !token.isEmpty else { return nil }
+        return token
+    }
 }
 
 // MARK: - APNsTokenManager
@@ -25,12 +54,22 @@ class APNsTokenManager: ObservableObject, APNsTokenProviding {
 
     private let storage: KeyStorable
     private let tokenKey = "apns_device_token"
+    private let authorizationStatus: @Sendable () async -> UNAuthorizationStatus
 
     /// Callers suspended in `waitForToken(timeout:)`, resumed by `saveToken(_:)` or their timeout.
     private var tokenWaiters: [UUID: CheckedContinuation<String?, Never>] = [:]
 
-    init(storage: KeyStorable = UserDefaultsStorable()) {
+    /// - Parameters:
+    ///   - storage: Persists the last good token across launches.
+    ///   - authorizationStatus: Returns the current notification authorization.
+    init(
+        storage: KeyStorable = UserDefaultsStorable(),
+        authorizationStatus: @escaping @Sendable () async -> UNAuthorizationStatus = {
+            await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
+    ) {
         self.storage = storage
+        self.authorizationStatus = authorizationStatus
         // Load previously saved token on init
         self.deviceToken = storage.string(forKey: tokenKey)
     }
@@ -73,6 +112,24 @@ class APNsTokenManager: ObservableObject, APNsTokenProviding {
     /// Whether a token is currently available.
     var hasToken: Bool {
         return deviceToken != nil
+    }
+
+    // MARK: - Authorization
+
+    func canReceiveAlerts() async -> Bool {
+        Self.allowsAlerts(await authorizationStatus())
+    }
+
+    /// Whether `status` lets alerts reach the user.
+    nonisolated static func allowsAlerts(_ status: UNAuthorizationStatus) -> Bool {
+        switch status {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        case .denied, .notDetermined:
+            return false
+        @unknown default:
+            return false
+        }
     }
 
     // MARK: - Waiting
