@@ -179,6 +179,10 @@ targets:
         # ── Bitcoin donation address ──────────────────────────────────────────
         BitcoinAddress: "$(BITCOIN_ADDRESS)"
 
+        # ── App Store ID (read from Debug/Release xcconfig) ───────────────────
+        # Used by the "Rate the App" row in Settings; empty hides the row.
+        AppStoreID: "$(APP_STORE_ID)"
+
         # ── App Groups identifier (shared with widget extension) ─────────
         APP_GROUP_IDENTIFIER: "$(APP_GROUP_IDENTIFIER)"
 

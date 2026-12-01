@@ -37,6 +37,12 @@ MEMPOOL_MONITOR_HOST         = <host:port>
 // API key sent as X-API-Key header on every request. Leave empty for open servers.
 MEMPOOL_MONITOR_HOST_API_KEY =
 
+// ── App Store ─────────────────────────────────────────────────────────────
+// Numeric Apple ID of the app (App Store Connect → App Information → Apple ID).
+// The "Rate the App" row in Settings opens its App Store review page and is
+// hidden while this is empty.
+APP_STORE_ID =
+
 // ── Bitcoin donation address ──────────────────────────────────────────────
 BITCOIN_ADDRESS = <your_bitcoin_address>
 

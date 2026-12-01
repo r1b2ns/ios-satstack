@@ -44,11 +44,12 @@ final class SettingsViewModelTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeSUT() -> SettingsViewModel {
+    private func makeSUT(rateAppURL: URL? = nil) -> SettingsViewModel {
         SettingsViewModel(
             tokenManager: APNsTokenManager(storage: UserDefaultsStorable(defaults: defaults)),
             userDefaults: defaults,
-            widgetReloader: reloader
+            widgetReloader: reloader,
+            rateAppURL: rateAppURL
         )
     }
 
@@ -69,6 +70,22 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(sut.uiState.preferredCurrency, .eur)
         XCTAssertEqual(sut.uiState.preferredBalanceFormat, .sats)
         XCTAssertEqual(reloader.reloadCount, 0)
+    }
+
+    // MARK: - Rate the app
+
+    func test_rateAppURL_isTheConfiguredReviewPage() {
+        let url = AppStoreReviewLink.url(appStoreID: "1234567890")
+
+        let sut = makeSUT(rateAppURL: url)
+
+        XCTAssertEqual(sut.uiState.rateAppURL, url)
+    }
+
+    func test_rateAppURL_withoutAnAppStoreID_hidesTheRow() {
+        let sut = makeSUT(rateAppURL: AppStoreReviewLink.url(appStoreID: ""))
+
+        XCTAssertNil(sut.uiState.rateAppURL)
     }
 
     // MARK: - Widget reload

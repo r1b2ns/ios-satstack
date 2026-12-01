@@ -1,4 +1,3 @@
-import StoreKit
 import SwiftUI
 
 // MARK: - Factory
@@ -31,7 +30,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
 
     @ObservedObject var viewModel: ViewModel
     @EnvironmentObject private var coordinator: SettingsCoordinator
-    @Environment(\.requestReview) private var requestReview
+    @Environment(\.openURL) private var openURL
 
     init(viewModel: ViewModel) {
         self.viewModel = viewModel
@@ -68,9 +67,13 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
                     #if WALLET_ENABLED
                     buildBuyMeACoffeeRow()
                     #endif
-                    buildRateAppRow()
+                    if let rateAppURL = viewModel.uiState.rateAppURL {
+                        buildRateAppRow(url: rateAppURL)
+                    }
                 } header: {
-                    Text("Support")
+                    if hasSupportRows {
+                        Text("Support")
+                    }
                 } footer: {
                     Text(appVersion)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -368,9 +371,20 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
 
     // MARK: - Rate App
 
-    private func buildRateAppRow() -> some View {
+    /// Whether the Support section has a row (it always keeps the version footer).
+    private var hasSupportRows: Bool {
+        #if WALLET_ENABLED
+        return true
+        #else
+        return viewModel.uiState.rateAppURL != nil
+        #endif
+    }
+
+    /// Opens the App Store review page. The system review prompt is rate-limited and
+    /// often shows nothing, which would leave this explicit action without effect.
+    private func buildRateAppRow(url: URL) -> some View {
         Button {
-            requestReview()
+            openURL(url)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "star.fill")

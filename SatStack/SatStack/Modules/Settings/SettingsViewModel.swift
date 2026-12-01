@@ -208,6 +208,8 @@ protocol SettingsViewModelProtocol: ObservableObject {
 
 struct SettingsUiState {
     var hasAPNsToken: Bool = false
+    /// The App Store "Write a Review" page, or `nil` (row hidden) when no App Store ID is configured.
+    var rateAppURL: URL? = nil
     var preferredCurrency: FiatCurrency = UserDefaults.standard.preferredFiatCurrency
     var preferredBalanceFormat: BalanceDisplayFormat = UserDefaults.standard.preferredBalanceFormat
     #if WALLET_ENABLED
@@ -230,12 +232,14 @@ final class SettingsViewModel: SettingsViewModelProtocol {
     ///     main-actor initializer (a default argument would be evaluated outside it).
     ///   - userDefaults: Where the preferences shown on this screen are stored.
     ///   - widgetReloader: Reloads the home screen widgets when a preference they show changes.
+    ///   - rateAppURL: The App Store review page opened by "Rate the App"; `nil` hides the row.
     @MainActor
     init(
         uiState: SettingsUiState = .init(),
         tokenManager: APNsTokenManager? = nil,
         userDefaults: UserDefaults = .standard,
-        widgetReloader: WidgetTimelineReloading = WidgetCenterTimelineReloader()
+        widgetReloader: WidgetTimelineReloading = WidgetCenterTimelineReloader(),
+        rateAppURL: URL? = AppStoreReviewLink.configuredURL
     ) {
         let tokenManager = tokenManager ?? .shared
         self.uiState = uiState
@@ -245,6 +249,7 @@ final class SettingsViewModel: SettingsViewModelProtocol {
         self.uiState.hasAPNsToken = tokenManager.hasToken
         self.uiState.preferredCurrency = userDefaults.preferredFiatCurrency
         self.uiState.preferredBalanceFormat = userDefaults.preferredBalanceFormat
+        self.uiState.rateAppURL = rateAppURL
 
         tokenManager.$deviceToken
             .receive(on: RunLoop.main)
