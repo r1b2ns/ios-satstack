@@ -11,18 +11,21 @@ final class WalletsViewModelTests: XCTestCase {
     private var storage: InMemoryPersistentStorage!
     private var authenticator: StubDeviceOwnerAuthenticator!
     private var syncManager: StubWalletSyncManager!
+    private var secrets: InMemorySecretStorage!
 
     override func setUp() {
         super.setUp()
         storage = InMemoryPersistentStorage()
         authenticator = StubDeviceOwnerAuthenticator(result: .authenticated)
         syncManager = StubWalletSyncManager()
+        secrets = InMemorySecretStorage()
     }
 
     override func tearDown() {
         storage = nil
         authenticator = nil
         syncManager = nil
+        secrets = nil
         super.tearDown()
     }
 
@@ -42,8 +45,9 @@ final class WalletsViewModelTests: XCTestCase {
             syncManager: syncManager,
             walletLifecycleService: MockWalletService(),
             swiftDataStorage: storage,
-            keychainStorage: InMemorySecretStorage(),
-            authenticator: authenticator
+            keychainStorage: secrets,
+            authenticator: authenticator,
+            userDefaults: try makeIsolatedDefaults()
         )
         // `init` loads wallets and the total balance in two tasks; wait for both so
         // they cannot overwrite the state set below.
@@ -146,19 +150,64 @@ final class WalletsViewModelTests: XCTestCase {
         XCTAssertFalse(sut.uiState.wallets.contains { $0.id == watchOnly.id })
     }
 
-    // MARK: - authorizeSeedBackup
+    // MARK: - Seed backup
 
-    func test_authorizeSeedBackup_followsAuthenticationResult() async throws {
+    func test_revealSeedBackup_loadsThePhraseOnlyAfterAuthentication() async throws {
         let sut = try await makeSUT()
-
-        let authorized = await sut.authorizeSeedBackup()
-        XCTAssertTrue(authorized)
+        secrets.values[WalletsViewModel.mnemonicKey(for: wallet.id)] = wallet.mnemonicPhrase
 
         authenticator.result = .denied
-        let deniedAuthorization = await sut.authorizeSeedBackup()
-        XCTAssertFalse(deniedAuthorization)
+        let deniedReveal = await sut.revealSeedBackup(for: wallet.id)
+        XCTAssertFalse(deniedReveal)
+        XCTAssertNil(sut.uiState.seedBackupWords)
 
+        authenticator.result = .authenticated
+        let revealed = await sut.revealSeedBackup(for: wallet.id)
+        XCTAssertTrue(revealed)
+        XCTAssertEqual(sut.uiState.seedBackupWords?.joined(separator: " "), wallet.mnemonicPhrase)
         XCTAssertEqual(authenticator.reasons.count, 2)
+
+        sut.hideSeedBackup()
+        XCTAssertNil(sut.uiState.seedBackupWords)
+    }
+
+    func test_revealSeedBackup_phraseNotReadable_explains() async throws {
+        let sut = try await makeSUT()
+        secrets.readError = KeychainError.interactionNotAllowed
+
+        let revealed = await sut.revealSeedBackup(for: wallet.id)
+
+        XCTAssertFalse(revealed)
+        XCTAssertNil(sut.uiState.seedBackupWords)
+        XCTAssertTrue(sut.uiState.isPresentingSeedBackupError)
+    }
+
+    // MARK: - Wallet data deletion
+
+    func test_deleteWallet_deletesTheWalletsLocalData() async throws {
+        let service = SpyWalletService()
+        let sut = WalletsViewModel(
+            syncManager: syncManager,
+            walletLifecycleService: service,
+            swiftDataStorage: storage,
+            keychainStorage: secrets,
+            authenticator: authenticator,
+            userDefaults: try makeIsolatedDefaults()
+        )
+        for _ in 0..<200 where storage.fetchAllCallCount < 2 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        sut.uiState.wallets = [wallet]
+        secrets.values[WalletsViewModel.mnemonicKey(for: wallet.id)] = wallet.mnemonicPhrase
+
+        await sut.deleteWallet(id: wallet.id, seedBackupConfirmed: true)
+        for _ in 0..<200 where service.deletedWalletDataIds.isEmpty {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        XCTAssertEqual(service.deletedWalletDataIds, [wallet.id])
+        XCTAssertNil(secrets.values[WalletsViewModel.mnemonicKey(for: wallet.id)])
     }
 
     // MARK: - Balance events

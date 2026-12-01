@@ -389,6 +389,13 @@ protocol WalletServiceProtocol {
     /// - Returns: A `WalletBackup` with the appropriate `WalletBackupKind`.
     /// - Throws: `WalletServiceError.backupUnavailable` if no backup exists.
     func fetchWalletBackup(for wallet: Wallet) async throws -> WalletBackup
+
+    /// Deletes everything the service stored on this device for a deleted wallet — its
+    /// local database (which holds its descriptors and full history) and sync state —
+    /// once any operation still running on it has finished.
+    ///
+    /// - Parameter walletId: The deleted wallet.
+    func deleteWalletData(for walletId: UUID) async throws
 }
 
 // MARK: - Default implementations (no-progress overloads)

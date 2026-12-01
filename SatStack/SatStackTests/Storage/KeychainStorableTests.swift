@@ -52,4 +52,21 @@ final class KeychainStorableTests: XCTestCase {
     func test_removeObject_missingItem_doesNotThrow() {
         XCTAssertNoThrow(try sut.removeObject(forKey: key))
     }
+
+    func test_keysWithPrefix_listsOnlyMatchingKeysOfThisService() throws {
+        let other = KeychainStorable(service: "KeychainStorableTests.other.\(UUID().uuidString)")
+        defer {
+            try? sut.removeObject(forKey: "wallet.descriptor.test")
+            try? sut.removeObject(forKey: "unrelated.test")
+            try? other.removeObject(forKey: "wallet.mnemonic.other")
+        }
+        try sut.set("seed", forKey: key)
+        try sut.set("tpub", forKey: "wallet.descriptor.test")
+        try sut.set("value", forKey: "unrelated.test")
+        try other.set("seed", forKey: "wallet.mnemonic.other")
+
+        XCTAssertEqual(try sut.keys(withPrefix: "wallet.mnemonic."), [key])
+        XCTAssertEqual(try sut.keys(withPrefix: "wallet.").sorted(), ["wallet.descriptor.test", key].sorted())
+        XCTAssertEqual(try sut.keys(withPrefix: "nothing."), [])
+    }
 }

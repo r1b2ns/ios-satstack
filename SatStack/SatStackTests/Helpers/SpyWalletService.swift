@@ -48,6 +48,9 @@ final class SpyWalletService: WalletServiceProtocol {
     /// Every source handed to `importWallet`, in order.
     private(set) var importSources: [WalletImportSource] = []
 
+    /// Every wallet whose data `deleteWalletData` was asked to delete, in order.
+    private(set) var deletedWalletDataIds: [UUID] = []
+
     private let mock = MockWalletService()
 
     // MARK: - WalletServiceProtocol
@@ -126,6 +129,10 @@ final class SpyWalletService: WalletServiceProtocol {
 
     func fetchWalletBackup(for wallet: Wallet) async throws -> WalletBackup {
         try await mock.fetchWalletBackup(for: wallet)
+    }
+
+    func deleteWalletData(for walletId: UUID) async throws {
+        deletedWalletDataIds.append(walletId)
     }
 }
 

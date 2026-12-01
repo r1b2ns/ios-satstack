@@ -135,9 +135,15 @@ protocol WalletsViewModelProtocol: ObservableObject {
     @discardableResult
     func deleteWallet(id: UUID, seedBackupConfirmed: Bool) async -> Bool
 
-    /// Asks the device owner to authenticate before a seed phrase backup is shown.
-    /// - Returns: `true` when the seed phrase may be displayed.
-    func authorizeSeedBackup() async -> Bool
+    /// Asks the device owner to authenticate, then reads the wallet's seed phrase from
+    /// the Keychain into `uiState.seedBackupWords` for the backup screen.
+    /// - Returns: `true` when the seed phrase is loaded and may be displayed. On a read
+    ///   failure `uiState.seedBackupErrorMessage` explains why.
+    func revealSeedBackup(for id: UUID) async -> Bool
+
+    /// Drops the seed phrase loaded by `revealSeedBackup(for:)`. Call it when the backup
+    /// screen goes away.
+    func hideSeedBackup()
 
     /// Generates a new BIP-39 wallet via the service. Caller must show the seed
     /// phrase and then call `addWallet(_:)` on confirm.
@@ -252,6 +258,20 @@ struct WalletsUiState {
         set { if !newValue { authenticationErrorMessage = nil } }
     }
 
+    /// The seed phrase shown on the backup screen, loaded from the Keychain only while that
+    /// screen is open (`revealSeedBackup(for:)` / `hideSeedBackup()`). Seed phrases are
+    /// otherwise never kept in memory.
+    var seedBackupWords: [String]? = nil
+
+    /// Non-nil when the seed phrase could not be read for the backup screen.
+    var seedBackupErrorMessage: String? = nil
+
+    /// Controls whether the seed-backup error alert is presented.
+    var isPresentingSeedBackupError: Bool {
+        get { seedBackupErrorMessage != nil }
+        set { if !newValue { seedBackupErrorMessage = nil } }
+    }
+
     /// Wallets whose seed phrase or descriptor could not be loaded from the Keychain.
     var walletKeyIssues: [UUID: WalletKeyIssue] = [:]
 
@@ -301,6 +321,9 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     /// Secure storage for sensitive fields (`mnemonicPhrase`, `descriptor`).
     private let keychainStorage: SecretStorable
 
+    /// Holds the marker of the post-install Keychain cleanup (see `removeSecretsLeftByEarlierInstall`).
+    private let userDefaults: UserDefaults
+
     /// Verifies the device owner before revealing a seed phrase or deleting a wallet.
     private let authenticator: DeviceOwnerAuthenticating
 
@@ -311,13 +334,18 @@ final class WalletsViewModel: WalletsViewModelProtocol {
     /// so its failure can never roll back the secret of a wallet that was saved.
     private var walletIdsBeingAdded = Set<UUID>()
 
+    /// Wallets inside `saveNewWallet`: their secret may already be in the Keychain while
+    /// their record is not saved yet.
+    private var walletIdsBeingSaved = Set<UUID>()
+
     @MainActor
     init(
         syncManager: any WalletSyncManagerProtocol = WalletSyncManager(),
         walletLifecycleService: any WalletServiceProtocol = WalletSyncManager.makeWalletService(),
         swiftDataStorage: (any PersistentStorable)? = nil,
         keychainStorage: SecretStorable = KeychainStorable.shared,
-        authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticator()
+        authenticator: DeviceOwnerAuthenticating = DeviceOwnerAuthenticator(),
+        userDefaults: UserDefaults = .standard
     ) {
         self.syncManager = syncManager
         self.walletLifecycleService = walletLifecycleService
@@ -326,6 +354,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         self.swiftDataStorage = swiftDataStorage ?? SwiftDataStorable.shared
         self.keychainStorage = keychainStorage
         self.authenticator = authenticator
+        self.userDefaults = userDefaults
         subscribeSyncEvents()
         observeSyncModeChange()
         Task { @MainActor in await self.loadWallets() }
@@ -446,9 +475,12 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         }
     }
 
-    /// Shows a wallet that has just been saved and starts its first sync.
+    /// Shows a wallet that has just been saved and starts its first sync. Its seed phrase,
+    /// now in the Keychain, is not kept: it is read again only when needed.
     @MainActor
     private func didAddWallet(_ wallet: Wallet) {
+        var wallet = wallet
+        wallet.mnemonicPhrase = nil
         uiState.wallets.append(wallet)
         uiState.isPresentingAddSheet = false
         uiState.isPresentingImportSheet = false
@@ -485,7 +517,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
 
     func requiresSeedBackupConfirmation(toDelete id: UUID) -> Bool {
         guard let wallet = uiState.wallets.first(where: { $0.id == id }),
-              wallet.mnemonicPhrase != nil else { return false }
+              wallet.hasSeedPhrase else { return false }
         // Until a sync confirms it, a zero balance may just be stale — treat it as funded.
         let isBalanceConfirmed = uiState.walletSyncStates[id] == .synced
         let balanceSats = uiState.walletBalances[id] ?? wallet.balanceSats
@@ -513,16 +545,36 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         uiState.walletSyncStates.removeValue(forKey: id)
         uiState.walletBalances.removeValue(forKey: id)
         uiState.walletKeyIssues.removeValue(forKey: id)
+        uiState.seedBackupWords = nil
         Task {
             await removePersistedWallet(id: id)
             await removePersistedTransactions(for: id)
+            await removeWalletData(for: id)
         }
         return true
     }
 
     @MainActor
-    func authorizeSeedBackup() async -> Bool {
-        await authenticateDeviceOwner(reason: String(localized: "Authenticate to view your seed phrase."))
+    func revealSeedBackup(for id: UUID) async -> Bool {
+        guard uiState.wallets.contains(where: { $0.id == id && $0.hasSeedPhrase }),
+              await authenticateDeviceOwner(reason: String(localized: "Authenticate to view your seed phrase.")) else {
+            return false
+        }
+        do {
+            guard let phrase = try keychainStorage.string(forKey: Self.mnemonicKey(for: id)) else {
+                throw WalletServiceError.backupUnavailable
+            }
+            uiState.seedBackupWords = phrase.components(separatedBy: " ")
+            return true
+        } catch {
+            Log.print.error("Seed phrase could not be read for the backup screen: \(error.localizedDescription)")
+            uiState.seedBackupErrorMessage = String(localized: "The seed phrase could not be read from the Keychain. \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    func hideSeedBackup() {
+        uiState.seedBackupWords = nil
     }
 
     /// Runs device-owner authentication, surfacing an alert when it cannot be performed.
@@ -608,7 +660,7 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         } else {
             let words = WalletImportSource.seedWords(from: trimmed)
             let phrase = words.joined(separator: " ")
-            guard !uiState.wallets.contains(where: { $0.mnemonicPhrase == phrase }) else {
+            guard !isSeedPhraseImported(phrase) else {
                 throw WalletServiceError.invalidImportSource(String(localized: "This seed phrase is already imported."))
             }
             source = .seedPhrase(words)
@@ -845,6 +897,7 @@ private extension WalletsViewModel {
         uiState.isLoadingWallets = true
         do {
             var stored: [Wallet] = try await swiftDataStorage.fetchAll(Wallet.self)
+            removeSecretsLeftByEarlierInstall(walletRecords: stored)
 
             // Re-hydrate sensitive fields from the Keychain.
             // They are intentionally excluded from SwiftData via Wallet.CodingKeys.
@@ -877,26 +930,58 @@ private extension WalletsViewModel {
 
     // MARK: - Keychain secrets
 
-    /// Reads the wallet's seed phrase and descriptor from the Keychain into `wallet`.
-    ///
-    /// - Returns: `nil` when the keys were loaded, `.unavailable` when the Keychain
-    ///   could not be read (e.g. the device is locked), or `.missing` when it holds
-    ///   neither secret for this wallet. A failed read never counts as missing.
+    /// Checks the Keychain for the wallet's seed phrase and reads its descriptor into
+    /// `wallet` — see `SecretStorable.loadWalletKeys(into:)`. The seed phrase is not kept.
     func loadSecrets(into wallet: inout Wallet) -> WalletKeyIssue? {
-        let id = wallet.id
-        do {
-            wallet.mnemonicPhrase = try keychainStorage.string(forKey: Self.mnemonicKey(for: id))
-            wallet.descriptor     = try keychainStorage.string(forKey: Self.descriptorKey(for: id))
-        } catch {
-            Log.print.warning("Keys for wallet \(id) could not be read: \(error.localizedDescription)")
-            return .unavailable
-        }
+        keychainStorage.loadWalletKeys(into: &wallet)
+    }
 
-        guard wallet.mnemonicPhrase != nil || wallet.descriptor != nil else {
-            Log.print.error("Wallet \(id) has a record but no keys in the Keychain.")
-            return .missing
+    /// True when a wallet in the list was imported from `phrase`. Their seed phrases are
+    /// read from the Keychain for this check only.
+    @MainActor
+    func isSeedPhraseImported(_ phrase: String) -> Bool {
+        uiState.wallets.contains { wallet in
+            guard wallet.hasSeedPhrase else { return false }
+            do {
+                return try keychainStorage.string(forKey: Self.mnemonicKey(for: wallet.id)) == phrase
+            } catch {
+                Log.print.warning("Seed phrase of wallet \(wallet.id) could not be compared: \(error.localizedDescription)")
+                return false
+            }
         }
-        return nil
+    }
+
+    /// Removes wallet secrets an earlier installation left in the Keychain.
+    ///
+    /// Uninstalling the app erases its wallet records and UserDefaults, but not its Keychain
+    /// items, so a reinstall would otherwise keep every old seed phrase on the device. Runs
+    /// once per installation (no UserDefaults marker yet) and only when there are no wallet
+    /// records at all: with any record the app was updated, not reinstalled, and nothing is
+    /// touched. Only wallet secret keys (`WalletSecretKeys.prefixes`) of this app's Keychain
+    /// service are removed. When the Keychain can't be read (device locked) it is retried
+    /// on the next launch.
+    @MainActor
+    func removeSecretsLeftByEarlierInstall(walletRecords: [Wallet]) {
+        guard !userDefaults.bool(forKey: Self.installKeychainCheckKey) else { return }
+        guard walletRecords.isEmpty else {
+            userDefaults.set(true, forKey: Self.installKeychainCheckKey)
+            return
+        }
+        // A wallet being added has its secret stored before its record: check next launch.
+        guard walletIdsBeingSaved.isEmpty else { return }
+
+        do {
+            let keys = try WalletSecretKeys.prefixes.flatMap { try keychainStorage.keys(withPrefix: $0) }
+            for key in keys {
+                try keychainStorage.removeObject(forKey: key)
+            }
+            userDefaults.set(true, forKey: Self.installKeychainCheckKey)
+            if !keys.isEmpty {
+                Log.print.info("Removed \(keys.count) wallet secret(s) left by an earlier installation.")
+            }
+        } catch {
+            Log.print.warning("Wallet secrets left by an earlier installation could not be removed: \(error.localizedDescription)")
+        }
     }
 
     /// Records (or clears) a key issue and reflects it in the wallet's sync state.
@@ -921,6 +1006,9 @@ private extension WalletsViewModel {
     /// after a relaunch, even though it worked — and may have been funded — before.
     @MainActor
     func saveNewWallet(_ wallet: Wallet) async throws {
+        walletIdsBeingSaved.insert(wallet.id)
+        defer { walletIdsBeingSaved.remove(wallet.id) }
+
         var secrets: [(key: String, value: String)] = []
         if let phrase = wallet.mnemonicPhrase {
             secrets.append((Self.mnemonicKey(for: wallet.id), phrase))
@@ -984,6 +1072,15 @@ private extension WalletsViewModel {
             Log.print.error("Failed to delete wallet: \(error.localizedDescription)")
         }
     }
+
+    /// Deletes the wallet's local database (descriptors and full history) and sync state.
+    func removeWalletData(for id: UUID) async {
+        do {
+            try await walletLifecycleService.deleteWalletData(for: id)
+        } catch {
+            Log.print.error("Failed to delete the wallet's local data: \(error.localizedDescription)")
+        }
+    }
 }
 
 // MARK: - Keychain key helpers
@@ -991,10 +1088,14 @@ private extension WalletsViewModel {
 extension WalletsViewModel {
 
     /// Keychain key for the mnemonic phrase of a given wallet.
-    static func mnemonicKey(for id: UUID) -> String { "wallet.mnemonic.\(id.uuidString)" }
+    static func mnemonicKey(for id: UUID) -> String { WalletSecretKeys.mnemonic(for: id) }
 
     /// Keychain key for the descriptor (xpub / address) of a given wallet.
-    static func descriptorKey(for id: UUID) -> String { "wallet.descriptor.\(id.uuidString)" }
+    static func descriptorKey(for id: UUID) -> String { WalletSecretKeys.descriptor(for: id) }
+
+    /// UserDefaults key set once the Keychain was checked for wallet secrets left by an
+    /// earlier installation of the app.
+    static let installKeychainCheckKey = "walletKeychainCheckedSinceInstall"
 }
 
 // MARK: - Transaction persistence

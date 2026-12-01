@@ -9,16 +9,19 @@ final class WalletsViewModelImportTests: XCTestCase {
 
     private var storage: InMemoryPersistentStorage!
     private var service: SpyWalletService!
+    private var secrets: InMemorySecretStorage!
 
     override func setUp() {
         super.setUp()
         storage = InMemoryPersistentStorage()
         service = SpyWalletService()
+        secrets = InMemorySecretStorage()
     }
 
     override func tearDown() {
         storage = nil
         service = nil
+        secrets = nil
         super.tearDown()
     }
 
@@ -30,8 +33,9 @@ final class WalletsViewModelImportTests: XCTestCase {
             syncManager: StubWalletSyncManager(),
             walletLifecycleService: service,
             swiftDataStorage: storage,
-            keychainStorage: InMemorySecretStorage(),
-            authenticator: StubDeviceOwnerAuthenticator()
+            keychainStorage: secrets,
+            authenticator: StubDeviceOwnerAuthenticator(),
+            userDefaults: try makeIsolatedDefaults()
         )
         for _ in 0..<200 where storage.fetchAllCallCount < 2 || sut.uiState.isLoadingWallets {
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -130,9 +134,9 @@ final class WalletsViewModelImportTests: XCTestCase {
 
     func test_importSeedPhrase_alreadyImportedInOtherCase_isRejected() async throws {
         let sut = try await makeSUT()
-        sut.uiState.wallets = [
-            Wallet(id: UUID(), name: "Savings", theme: .bitcoin, balanceBTC: 0, mnemonicPhrase: phrase)
-        ]
+        let savings = Wallet(id: UUID(), name: "Savings", theme: .bitcoin, balanceBTC: 0, mnemonicPhrase: phrase)
+        sut.uiState.wallets = [savings]
+        secrets.values[WalletsViewModel.mnemonicKey(for: savings.id)] = phrase
 
         do {
             try await sut.importWallet(input: phrase.uppercased())

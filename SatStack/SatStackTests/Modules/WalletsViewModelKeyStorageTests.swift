@@ -39,13 +39,17 @@ final class WalletsViewModelKeyStorageTests: XCTestCase {
     )
 
     /// Builds the view model and waits until its initial load has finished.
-    private func makeSUT() async throws -> WalletsViewModel {
+    /// - Parameter userDefaults: Defaults without the post-install marker run the Keychain
+    ///   cleanup; by default it already ran.
+    private func makeSUT(userDefaults: UserDefaults? = nil) async throws -> WalletsViewModel {
+        let userDefaults = try userDefaults ?? makeIsolatedDefaults()
         let sut = WalletsViewModel(
             syncManager: StubWalletSyncManager(),
             walletLifecycleService: service,
             swiftDataStorage: storage,
             keychainStorage: secrets,
-            authenticator: StubDeviceOwnerAuthenticator()
+            authenticator: StubDeviceOwnerAuthenticator(),
+            userDefaults: userDefaults
         )
         for _ in 0..<200 where storage.fetchAllCallCount < 2 || sut.uiState.isLoadingWallets {
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -189,7 +193,8 @@ final class WalletsViewModelKeyStorageTests: XCTestCase {
         await sut.reloadUnavailableWalletKeys()
 
         XCTAssertNil(sut.uiState.walletKeyIssues[seedWallet.id])
-        XCTAssertEqual(sut.uiState.wallets.first?.mnemonicPhrase, seedWallet.mnemonicPhrase)
+        XCTAssertEqual(sut.uiState.wallets.first?.hasSeedPhrase, true)
+        XCTAssertNil(sut.uiState.wallets.first?.mnemonicPhrase)
         XCTAssertNotEqual(sut.uiState.walletSyncStates[seedWallet.id], .failed(WalletKeyIssue.unavailable.message))
     }
 
@@ -210,5 +215,90 @@ final class WalletsViewModelKeyStorageTests: XCTestCase {
     func test_keychainError_lockedStatus_mapsToInteractionNotAllowed() {
         XCTAssertEqual(KeychainError(status: errSecInteractionNotAllowed), .interactionNotAllowed)
         XCTAssertEqual(KeychainError(status: errSecIO), .unexpectedStatus(errSecIO))
+    }
+
+    // MARK: - Seed phrases are not kept in memory
+
+    func test_loadWallets_seedWallet_knowsItHasASeedButDoesNotHoldIt() async throws {
+        try await storage.save(seedWallet, id: seedWallet.id.uuidString)
+        secrets.values[WalletsViewModel.mnemonicKey(for: seedWallet.id)] = seedWallet.mnemonicPhrase
+
+        let sut = try await makeSUT()
+
+        XCTAssertEqual(sut.uiState.wallets.first?.hasSeedPhrase, true)
+        XCTAssertNil(sut.uiState.wallets.first?.mnemonicPhrase)
+        XCTAssertNil(sut.uiState.walletKeyIssues[seedWallet.id])
+    }
+
+    func test_addWallet_doesNotKeepTheSeedPhraseInTheList() async throws {
+        let sut = try await makeSUT()
+
+        await sut.addWallet(seedWallet)
+
+        XCTAssertEqual(sut.uiState.wallets.first?.hasSeedPhrase, true)
+        XCTAssertNil(sut.uiState.wallets.first?.mnemonicPhrase)
+    }
+
+    func test_importSeedPhrase_alreadyStoredForAnotherWallet_isRejected() async throws {
+        try await storage.save(seedWallet, id: seedWallet.id.uuidString)
+        secrets.values[WalletsViewModel.mnemonicKey(for: seedWallet.id)] = seedWallet.mnemonicPhrase
+        let sut = try await makeSUT()
+
+        do {
+            try await sut.importWallet(input: try XCTUnwrap(seedWallet.mnemonicPhrase))
+            XCTFail("Expected a duplicate error")
+        } catch {
+            XCTAssertTrue(service.importSources.isEmpty)
+        }
+    }
+
+    // MARK: - Secrets left by an earlier installation
+
+    func test_firstLaunchWithoutWalletRecords_removesLeftoverWalletSecretsOnly() async throws {
+        let defaults = try makeIsolatedDefaults(installKeychainChecked: false)
+        let orphanId = UUID()
+        secrets.values[WalletsViewModel.mnemonicKey(for: orphanId)] = "old seed"
+        secrets.values[WalletsViewModel.descriptorKey(for: UUID())] = "tpubOld"
+        secrets.values["unrelated.key"] = "kept"
+
+        _ = try await makeSUT(userDefaults: defaults)
+
+        XCTAssertEqual(secrets.values, ["unrelated.key": "kept"])
+        XCTAssertTrue(defaults.bool(forKey: WalletsViewModel.installKeychainCheckKey))
+    }
+
+    func test_firstLaunchWithWalletRecords_removesNothing() async throws {
+        let defaults = try makeIsolatedDefaults(installKeychainChecked: false)
+        try await storage.save(seedWallet, id: seedWallet.id.uuidString)
+        secrets.values[WalletsViewModel.mnemonicKey(for: seedWallet.id)] = seedWallet.mnemonicPhrase
+        let orphanKey = WalletsViewModel.mnemonicKey(for: UUID())
+        secrets.values[orphanKey] = "other seed"
+
+        _ = try await makeSUT(userDefaults: defaults)
+
+        XCTAssertEqual(secrets.values[WalletsViewModel.mnemonicKey(for: seedWallet.id)], seedWallet.mnemonicPhrase)
+        XCTAssertEqual(secrets.values[orphanKey], "other seed")
+        XCTAssertTrue(defaults.bool(forKey: WalletsViewModel.installKeychainCheckKey))
+    }
+
+    func test_laterLaunch_removesNothing() async throws {
+        let defaults = try makeIsolatedDefaults()
+        let orphanKey = WalletsViewModel.mnemonicKey(for: UUID())
+        secrets.values[orphanKey] = "old seed"
+
+        _ = try await makeSUT(userDefaults: defaults)
+
+        XCTAssertEqual(secrets.values[orphanKey], "old seed")
+    }
+
+    func test_firstLaunch_keychainLocked_retriesOnTheNextLaunch() async throws {
+        let defaults = try makeIsolatedDefaults(installKeychainChecked: false)
+        secrets.values[WalletsViewModel.mnemonicKey(for: UUID())] = "old seed"
+        secrets.readError = KeychainError.interactionNotAllowed
+
+        _ = try await makeSUT(userDefaults: defaults)
+
+        XCTAssertFalse(defaults.bool(forKey: WalletsViewModel.installKeychainCheckKey))
+        XCTAssertEqual(secrets.values.count, 1)
     }
 }

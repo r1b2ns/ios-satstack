@@ -1,6 +1,28 @@
 import Combine
 import Foundation
+import XCTest
 @testable import SatStack
+
+// MARK: - Isolated UserDefaults
+
+extension XCTestCase {
+
+    /// A UserDefaults suite of this test only, removed when it ends, so view models never
+    /// read or write the test host's standard defaults.
+    ///
+    /// - Parameter installKeychainChecked: Whether `WalletsViewModel`'s post-install Keychain
+    ///   cleanup already ran. `false` makes the view model's first load a first launch
+    ///   after install.
+    func makeIsolatedDefaults(installKeychainChecked: Bool = true) throws -> UserDefaults {
+        let suite = "SatStackTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        if installKeychainChecked {
+            defaults.set(true, forKey: WalletsViewModel.installKeychainCheckKey)
+        }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return defaults
+    }
+}
 
 /// `DeviceOwnerAuthenticating` stub returning a fixed result and recording each prompt.
 final class StubDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
@@ -69,6 +91,11 @@ final class InMemorySecretStorage: SecretStorable {
 
     func removeObject(forKey key: String) throws {
         values[key] = nil
+    }
+
+    func keys(withPrefix prefix: String) throws -> [String] {
+        if let readError { throw readError }
+        return values.keys.filter { $0.hasPrefix(prefix) }.sorted()
     }
 }
 

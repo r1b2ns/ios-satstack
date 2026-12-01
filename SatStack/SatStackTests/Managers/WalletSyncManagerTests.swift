@@ -291,4 +291,8 @@ final class GatedWalletService: WalletServiceProtocol, @unchecked Sendable {
     func fetchWalletBackup(for wallet: Wallet) async throws -> WalletBackup {
         try await mock.fetchWalletBackup(for: wallet)
     }
+
+    func deleteWalletData(for walletId: UUID) async throws {
+        try await mock.deleteWalletData(for: walletId)
+    }
 }

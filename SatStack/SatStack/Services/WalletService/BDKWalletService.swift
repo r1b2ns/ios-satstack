@@ -54,9 +54,17 @@ struct BDKWalletService: WalletServiceProtocol {
     /// Serialises the BDK work of each wallet. Shared by every instance by default.
     let walletQueue: BDKWalletQueue
 
-    init(backend: BlockchainBackend = .electrum, walletQueue: BDKWalletQueue = .shared) {
+    /// Where a stored wallet's seed phrase is read from when an operation needs it.
+    let secrets: SecretStorable
+
+    init(
+        backend: BlockchainBackend = .electrum,
+        walletQueue: BDKWalletQueue = .shared,
+        secrets: SecretStorable = KeychainStorable.shared
+    ) {
         self.backend = backend
         self.walletQueue = walletQueue
+        self.secrets = secrets
     }
 
     // MARK: - createNewWallet
@@ -78,7 +86,8 @@ struct BDKWalletService: WalletServiceProtocol {
         let externalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .external, network: BDKNetworkConfig.network)
         let internalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .internal, network: BDKNetworkConfig.network)
 
-        let persister = try Persister.newSqlite(path: Self.walletDatabasePath(for: walletId))
+        let dbPath = Self.walletDatabasePath(for: walletId)
+        let persister = try Persister.newSqlite(path: dbPath)
         let bdkWallet = try BitcoinDevKit.Wallet(
             descriptor: externalDescriptor,
             changeDescriptor: internalDescriptor,
@@ -87,6 +96,7 @@ struct BDKWalletService: WalletServiceProtocol {
         )
         // Persist the initial wallet state so Wallet.load succeeds on next open.
         _ = try bdkWallet.persist(persister: persister)
+        Self.excludeFromBackup(databaseAtPath: dbPath)
         Log.print.info("[BDK] New wallet created and persisted: \(walletId.uuidString)")
 
         let wallet = Wallet(id: walletId, name: "My Wallet", theme: .bitcoin, balanceBTC: 0.0, mnemonicPhrase: phrase)
@@ -108,7 +118,8 @@ struct BDKWalletService: WalletServiceProtocol {
                 let externalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .external, network: BDKNetworkConfig.network)
                 let internalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .internal, network: BDKNetworkConfig.network)
 
-                let persister = try Persister.newSqlite(path: Self.walletDatabasePath(for: walletId))
+                let dbPath = Self.walletDatabasePath(for: walletId)
+                let persister = try Persister.newSqlite(path: dbPath)
                 let bdkWallet = try BitcoinDevKit.Wallet(
                     descriptor: externalDescriptor,
                     changeDescriptor: internalDescriptor,
@@ -117,6 +128,7 @@ struct BDKWalletService: WalletServiceProtocol {
                 )
                 // Persist the initial wallet state so Wallet.load succeeds on next open.
                 _ = try bdkWallet.persist(persister: persister)
+                Self.excludeFromBackup(databaseAtPath: dbPath)
                 Log.print.info("[BDK] Imported wallet created and persisted: \(walletId.uuidString)")
 
                 return Wallet(id: walletId, name: "Imported Wallet", theme: .bitcoin, balanceBTC: 0.0, mnemonicPhrase: phrase)
@@ -249,7 +261,7 @@ struct BDKWalletService: WalletServiceProtocol {
         amountSats: UInt64,
         feeRateSatVB: UInt64
     ) async throws -> PreparedTransaction {
-        guard wallet.mnemonicPhrase != nil else {
+        guard wallet.hasSeedPhrase else {
             throw WalletServiceError.broadcastFailed("Watch-only wallets cannot sign transactions.")
         }
         return try await walletQueue.run(walletId: wallet.id) { _ in
@@ -318,7 +330,7 @@ struct BDKWalletService: WalletServiceProtocol {
     // MARK: - signAndBroadcast
 
     func signAndBroadcast(_ transaction: PreparedTransaction, from wallet: Wallet) async throws -> String {
-        guard wallet.mnemonicPhrase != nil else {
+        guard wallet.hasSeedPhrase else {
             throw WalletServiceError.broadcastFailed("Watch-only wallets cannot sign transactions.")
         }
         guard transaction.walletId == wallet.id else {
@@ -370,11 +382,23 @@ struct BDKWalletService: WalletServiceProtocol {
     // MARK: - fetchWalletBackup
 
     func fetchWalletBackup(for wallet: Wallet) async throws -> WalletBackup {
-        guard let phrase = wallet.mnemonicPhrase else {
+        guard wallet.hasSeedPhrase else {
             throw WalletServiceError.backupUnavailable
         }
-        let words = phrase.components(separatedBy: " ")
+        let words = try seedPhrase(of: wallet).components(separatedBy: " ")
         return WalletBackup(walletId: wallet.id, kind: .seedPhrase(words))
+    }
+
+    // MARK: - deleteWalletData
+
+    /// Runs on the wallet's queue, so a sync still running on the deleted wallet finishes
+    /// (and persists) first instead of recreating the file afterwards.
+    func deleteWalletData(for walletId: UUID) async throws {
+        try await walletQueue.run(walletId: walletId) { _ in
+            try Self.removeWalletDatabase(atPath: Self.walletDatabasePath(for: walletId))
+            Self.resetFullScanFlag(for: walletId)
+            Log.print.info("[BDK] Local data deleted for wallet \(walletId.uuidString)")
+        }
     }
 }
 
@@ -570,7 +594,7 @@ extension BDKWalletService {
     /// - xpub/ypub/zpub/tpub/upub/vpub → `loadXpubWallet` (watch-only HD tracking)
     /// - Any other descriptor is a Bitcoin address → `loadAddressWallet` (single-address watch-only)
     func loadBDKWallet(for wallet: Wallet) throws -> (BitcoinDevKit.Wallet, Persister) {
-        if wallet.mnemonicPhrase != nil {
+        if wallet.hasSeedPhrase {
             return try loadSeedWallet(for: wallet)
         }
 
@@ -587,13 +611,9 @@ extension BDKWalletService {
     // MARK: - Seed wallet
 
     /// Loads (or, when its database holds no wallet yet, creates) a full HD wallet
-    /// from a BIP-39 mnemonic phrase.
+    /// from a BIP-39 mnemonic phrase, read on demand with `seedPhrase(of:)`.
     func loadSeedWallet(for wallet: Wallet) throws -> (BitcoinDevKit.Wallet, Persister) {
-        guard let phrase = wallet.mnemonicPhrase else {
-            throw WalletServiceError.unknown("No mnemonic available for wallet \(wallet.id.uuidString).")
-        }
-
-        let mnemonic = try Mnemonic.fromString(mnemonic: phrase)
+        let mnemonic = try Mnemonic.fromString(mnemonic: try seedPhrase(of: wallet))
         let secretKey = DescriptorSecretKey(network: BDKNetworkConfig.network, mnemonic: mnemonic, password: nil)
         let externalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .external, network: BDKNetworkConfig.network)
         let internalDescriptor = Descriptor.newBip84(secretKey: secretKey, keychainKind: .internal, network: BDKNetworkConfig.network)
@@ -603,6 +623,19 @@ extension BDKWalletService {
             externalDescriptor: externalDescriptor,
             internalDescriptor: internalDescriptor
         )
+    }
+
+    /// The wallet's seed phrase for the current operation only: the one a wallet being
+    /// created or imported carries, otherwise the one stored in the Keychain. It is never
+    /// kept once the operation ends.
+    func seedPhrase(of wallet: Wallet) throws -> String {
+        if let phrase = wallet.mnemonicPhrase {
+            return phrase
+        }
+        guard let phrase = try secrets.string(forKey: WalletSecretKeys.mnemonic(for: wallet.id)) else {
+            throw WalletServiceError.unknown("No seed phrase is stored for wallet \(wallet.id.uuidString).")
+        }
+        return phrase
     }
 
     // MARK: - Xpub wallet
@@ -721,6 +754,8 @@ extension BDKWalletService {
             Log.print.error("[BDK] Wallet database could not be opened for \(walletId.uuidString): \(error.localizedDescription)")
             throw WalletServiceError.walletDatabaseUnavailable(error.localizedDescription)
         }
+        // Also covers databases created before they were excluded.
+        excludeFromBackup(databaseAtPath: dbPath)
 
         if databaseExists {
             do {
@@ -956,6 +991,35 @@ extension BDKWalletService {
     static func resetFullScanFlag(for walletId: UUID) {
         UserDefaults.standard.removeObject(forKey: "\(fullScanKeyPrefix)\(walletId.uuidString)")
         Log.print.info("[BDK] Full scan flag reset for wallet \(walletId.uuidString)")
+    }
+
+    // MARK: - Database files
+
+    /// The wallet database and the files SQLite may keep next to it.
+    static func databaseFiles(atPath dbPath: String) -> [URL] {
+        ["", "-wal", "-shm", "-journal"].map { URL(fileURLWithPath: dbPath + $0) }
+    }
+
+    /// Excludes the wallet database files from iCloud and computer backups: they hold the
+    /// wallet's descriptors — its extended public keys — and full transaction history,
+    /// and a sync rebuilds them.
+    static func excludeFromBackup(databaseAtPath dbPath: String) {
+        for var url in databaseFiles(atPath: dbPath) where FileManager.default.fileExists(atPath: url.path) {
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            do {
+                try url.setResourceValues(values)
+            } catch {
+                Log.print.warning("[BDK] Could not exclude \(url.lastPathComponent) from backups: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Deletes the wallet database and its SQLite side files. Missing files are skipped.
+    static func removeWalletDatabase(atPath dbPath: String) throws {
+        for url in databaseFiles(atPath: dbPath) where FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 
     /// Returns the SQLite database path for the given wallet UUID,

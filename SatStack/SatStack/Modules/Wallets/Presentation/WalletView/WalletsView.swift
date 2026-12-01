@@ -236,7 +236,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         }
         .safeAreaInset(edge: .bottom) {
             buildActionBar(
-                isWatchOnly: wallet.mnemonicPhrase == nil,
+                isWatchOnly: !wallet.hasSeedPhrase,
                 hasKeys: viewModel.uiState.walletKeyIssues[wallet.id] == nil
             )
         }

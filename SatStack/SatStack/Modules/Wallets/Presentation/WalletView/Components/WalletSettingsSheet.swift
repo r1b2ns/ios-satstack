@@ -6,7 +6,9 @@ import SwiftUI
 ///
 /// Options:
 /// - **Change Name** — dismisses the sheet and triggers the rename alert
-/// - **Backup** — after device-owner authentication, navigates to `SeedPhraseView` in read-only mode
+/// - **Backup** — after device-owner authentication, loads the seed phrase from the Keychain
+///   and navigates to `SeedPhraseView` in read-only mode; the phrase is dropped again when
+///   the backup screen closes
 /// - **Delete** — after device-owner authentication removes the wallet. A seed wallet
 ///   holding (or possibly holding) funds shows its balance and requires an explicit
 ///   "I have my seed phrase backed up" confirmation; any other wallet a confirmation alert.
@@ -45,10 +47,21 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
         } message: {
             Text(viewModel.uiState.authenticationErrorMessage ?? "")
         }
+        .alert("Seed Phrase Unavailable", isPresented: $viewModel.uiState.isPresentingSeedBackupError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.uiState.seedBackupErrorMessage ?? "")
+        }
         .presentationDetents([.medium, .large], selection: $sheetDetent)
         .presentationDragIndicator(.visible)
         .onChange(of: showBackup) { _, navigated in
             sheetDetent = navigated ? .large : .medium
+            if !navigated {
+                viewModel.hideSeedBackup()
+            }
+        }
+        .onDisappear {
+            viewModel.hideSeedBackup()
         }
         .onChange(of: showDeleteConfirmation) { _, navigated in
             sheetDetent = navigated ? .large : .medium
@@ -72,14 +85,14 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                     viewModel.showRenameAlert()
                 }
                 
-                if wallet.mnemonicPhrase != nil {
+                if wallet.hasSeedPhrase {
                     buildOptionRow(
                         icon: "key.fill",
                         iconColor: .orange,
                         title: "Backup"
                     ) {
                         Task {
-                            if await viewModel.authorizeSeedBackup() {
+                            if await viewModel.revealSeedBackup(for: wallet.id) {
                                 showBackup = true
                             }
                         }
@@ -120,7 +133,7 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
     /// For watch-only extended public keys: which addresses are tracked.
     @ViewBuilder
     private func buildAddressTypeSection() -> some View {
-        if wallet.mnemonicPhrase == nil, !wallet.isAddressWallet, let key = wallet.descriptor {
+        if !wallet.hasSeedPhrase, !wallet.isAddressWallet, let key = wallet.descriptor {
             Section {
                 LabeledContent(
                     "Address Type",
@@ -167,9 +180,9 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
 
     @ViewBuilder
     private func buildBackupView() -> some View {
-        if let phrase = wallet.mnemonicPhrase {
+        if let words = viewModel.uiState.seedBackupWords {
             SeedPhraseView(
-                words: phrase.components(separatedBy: " "),
+                words: words,
                 showConfirmButton: false,
                 onConfirm: {}
             )

@@ -33,7 +33,8 @@ final class WalletsViewModelAddressImportTests: XCTestCase {
             walletLifecycleService: service,
             swiftDataStorage: storage,
             keychainStorage: InMemorySecretStorage(),
-            authenticator: StubDeviceOwnerAuthenticator()
+            authenticator: StubDeviceOwnerAuthenticator(),
+            userDefaults: try makeIsolatedDefaults()
         )
         for _ in 0..<200 where storage.fetchAllCallCount < 2 || sut.uiState.isLoadingWallets {
             try await Task.sleep(nanoseconds: 10_000_000)

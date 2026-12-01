@@ -19,4 +19,7 @@ protocol SecretStorable {
 
     /// Removes the item for `key`. Succeeds when no item exists.
     func removeObject(forKey key: String) throws
+
+    /// The keys of every stored item whose key starts with `prefix`.
+    func keys(withPrefix prefix: String) throws -> [String]
 }

@@ -195,6 +195,11 @@ struct MockWalletService: WalletServiceProtocol {
             )
         }
     }
+
+    // MARK: - deleteWalletData
+
+    /// Nothing is stored on the device, so there is nothing to delete.
+    func deleteWalletData(for walletId: UUID) async throws {}
 }
 
 // MARK: - Private helpers

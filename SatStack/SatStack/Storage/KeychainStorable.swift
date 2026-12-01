@@ -147,6 +147,35 @@ final class KeychainStorable: SecretStorable {
         }
     }
 
+    // MARK: - List
+
+    /// The keys (`kSecAttrAccount`) of this store's items — only those of its `service` —
+    /// that start with `prefix`.
+    func keys(withPrefix prefix: String) throws -> [String] {
+        let query: [CFString: Any] = [
+            kSecClass:            kSecClassGenericPassword,
+            kSecAttrService:      service,
+            kSecMatchLimit:       kSecMatchLimitAll,
+            kSecReturnAttributes: true
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        switch status {
+        case errSecSuccess:
+            let items = result as? [[String: Any]] ?? []
+            return items
+                .compactMap { $0[kSecAttrAccount as String] as? String }
+                .filter { $0.hasPrefix(prefix) }
+        case errSecItemNotFound:
+            return []
+        default:
+            Log.print.error("[Keychain] Listing keys failed: OSStatus \(status)")
+            throw KeychainError(status: status)
+        }
+    }
+
     // MARK: - Private
 
     /// The attributes that identify the item stored for `key`.

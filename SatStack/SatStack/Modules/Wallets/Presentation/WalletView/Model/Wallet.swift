@@ -28,11 +28,19 @@ struct Wallet: Identifiable, Codable {
     /// What can be sent now: the balance without its pending part.
     var spendableSats: UInt64 { balanceSats - min(balanceSats, pendingSats ?? 0) }
 
-    /// BIP-39 mnemonic phrase (space-separated words). Nil for watch-only wallets.
+    /// BIP-39 mnemonic phrase (space-separated words), only while it is needed: set on a
+    /// wallet being created or imported until it is saved. A stored wallet does not carry
+    /// it — `BDKWalletService` reads it from the Keychain for the operation that needs it
+    /// (signing, syncing), and the backup screen loads it on demand.
     ///
-    /// **Not encoded/decoded.** Loaded exclusively from the iOS Keychain after SwiftData
-    /// deserialization — never written to SwiftData storage.
+    /// **Not encoded/decoded.** Never written to SwiftData storage.
     var mnemonicPhrase: String? = nil
+
+    /// True for a wallet created or imported from a seed phrase, which can sign.
+    ///
+    /// Set from `mnemonicPhrase` at creation, and when a stored wallet is loaded, from
+    /// whether the Keychain holds its seed phrase. Not encoded/decoded.
+    var hasSeedPhrase: Bool = false
 
     /// Original import descriptor (xpub or Bitcoin address) for watch-only wallets.
     /// Used for duplicate detection. Nil for seed-based wallets.
@@ -63,6 +71,7 @@ struct Wallet: Identifiable, Codable {
         self.theme = theme
         self.balanceBTC = balanceBTC
         self.mnemonicPhrase = mnemonicPhrase
+        self.hasSeedPhrase = mnemonicPhrase != nil
         self.descriptor = descriptor
         self.xpubScriptType = xpubScriptType
     }
@@ -78,7 +87,7 @@ struct Wallet: Identifiable, Codable {
     /// `bc1…`, `1…` and `3…` on mainnet, `tb1…`, `m…`, `n…` and `2…` on signet.
     /// Address wallets use the mempool.space API instead of BDK for sync.
     var isAddressWallet: Bool {
-        guard mnemonicPhrase == nil, let descriptor else { return false }
+        guard !hasSeedPhrase, mnemonicPhrase == nil, let descriptor else { return false }
         return !Self.extendedKeyPrefixes.contains { descriptor.hasPrefix($0) }
     }
 
@@ -86,7 +95,8 @@ struct Wallet: Identifiable, Codable {
 
     /// Encodes/decodes only the non-sensitive fields persisted in SwiftData.
     /// `mnemonicPhrase` and `descriptor` are intentionally omitted — they live
-    /// exclusively in the iOS Keychain, keyed by the wallet's UUID.
+    /// exclusively in the iOS Keychain, keyed by the wallet's UUID (`WalletSecretKeys`) —
+    /// and so is `hasSeedPhrase`, which is derived from the Keychain.
     private enum CodingKeys: String, CodingKey {
         case id, name, theme, balanceBTC, pendingSats, xpubScriptType
     }

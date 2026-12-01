@@ -209,6 +209,17 @@
         }
       }
     },
+    "Seed Phrase Unavailable" : {
+      "comment" : "Title of the alert shown when a wallet's seed phrase can't be read for the backup screen.",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frase Semente Indisponível"
+          }
+        }
+      }
+    },
     "Taproot (BIP-86)" : {
       "comment" : "XpubScriptType — P2TR address type name in the xpub import picker and wallet settings",
       "localizations" : {
@@ -260,6 +271,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O armazenamento seguro (Keychain) retornou dados ilegíveis."
+          }
+        }
+      }
+    },
+    "The seed phrase could not be read from the Keychain. %@" : {
+      "comment" : "Message of the alert shown when a wallet's seed phrase can't be read for the backup screen. The argument is the underlying error.",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler a frase semente do Keychain. %@"
           }
         }
       }
