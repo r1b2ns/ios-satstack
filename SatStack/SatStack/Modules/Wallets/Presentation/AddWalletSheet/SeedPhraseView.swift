@@ -40,6 +40,7 @@ struct SeedPhraseView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
+                .accessibilityHidden(true)
             Text("Write down these \(words.count) words in order and store them somewhere safe. They are the only way to recover your wallet.")
                 .font(.subheadline)
                 .foregroundStyle(.primary)

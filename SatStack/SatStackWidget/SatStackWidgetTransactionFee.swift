@@ -77,6 +77,7 @@ struct TransactionFeeWidgetView: View {
             Image(systemName: "arrow.up.arrow.down")
                 .font(.headline)
                 .foregroundStyle(Color.green)
+                .accessibilityHidden(true)
             Text("Fees")
                 .font(.headline)
                 .fontWeight(.semibold)

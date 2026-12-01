@@ -161,6 +161,7 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                     .font(.title3)
                     .foregroundStyle(iconColor)
                     .frame(width: 32, alignment: .center)
+                    .accessibilityHidden(true)
                 Text(title)
                     .foregroundStyle(titleColor)
                 Spacer()
@@ -169,6 +170,7 @@ struct WalletSettingsSheet<ViewModel: WalletsViewModelProtocol>: View {
                         .font(.caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
             }
             .contentShape(Rectangle())

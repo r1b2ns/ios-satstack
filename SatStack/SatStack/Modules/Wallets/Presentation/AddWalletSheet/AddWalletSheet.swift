@@ -133,6 +133,7 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
             .font(.title3)
             .foregroundStyle(color)
             .frame(width: 32, alignment: .center)
+            .accessibilityHidden(true)
     }
 
     private func buildTrailingIndicator(isLoading: Bool) -> some View {
@@ -145,6 +146,7 @@ struct AddWalletSheetView<ViewModel: WalletsViewModelProtocol>: View {
                     .font(.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
         }
     }

@@ -9,6 +9,27 @@ enum ConnectionStatus {
     case checking
     case connected
     case disconnected
+
+    /// The status in words, used by the legend and read by VoiceOver.
+    var label: LocalizedStringResource {
+        switch self {
+        case .checking:
+            return LocalizedStringResource("Checking", comment: "NetworkStatusView — legend item and status of an endpoint being checked")
+        case .connected:
+            return LocalizedStringResource("Connected", comment: "NetworkStatusView — legend item and status of a reachable endpoint")
+        case .disconnected:
+            return LocalizedStringResource("Unreachable", comment: "NetworkStatusView — legend item and status of an unreachable endpoint")
+        }
+    }
+
+    /// SF Symbol that replaces the colored dot when "Differentiate Without Color" is on.
+    var symbolName: String {
+        switch self {
+        case .checking:     return "ellipsis.circle.fill"
+        case .connected:    return "checkmark.circle.fill"
+        case .disconnected: return "xmark.circle.fill"
+        }
+    }
 }
 
 /// A network endpoint the app connects to, with its live connection status.

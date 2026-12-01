@@ -182,6 +182,16 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                                     viewModel.selectWallet(wallet.id)
                                 }
                             }
+                            // The card is drawn, not a Button, so it keeps its exact look
+                            // in the stack; VoiceOver still gets a button that opens it.
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityHint("Shows this wallet's transactions.")
+                            .accessibilityAction {
+                                withAnimation(.spring(duration: 0.42)) {
+                                    viewModel.selectWallet(wallet.id)
+                                }
+                            }
                     }
                 }
                 .frame(height: totalHeight, alignment: .top)
@@ -336,6 +346,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
+                    .accessibilityHidden(true)
                 Text(title)
                     .fontWeight(.semibold)
             }
@@ -446,6 +457,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 } label: {
                     Image(systemName: "chevron.left")
                 }
+                .accessibilityLabel("All Wallets")
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -454,6 +466,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 } label: {
                     Image(systemName: "gear")
                 }
+                .accessibilityLabel("Wallet Settings")
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
@@ -471,6 +484,7 @@ struct WalletsView<ViewModel: WalletsViewModelProtocol>: View {
                 } label: {
                     Image(systemName: "plus")
                 }
+                .accessibilityLabel("Add Wallet")
             }
         }
     }

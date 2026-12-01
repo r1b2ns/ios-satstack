@@ -31,6 +31,7 @@ struct SyncModeView: View {
                     .font(.title3)
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 28)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(mode.displayName)
@@ -47,9 +48,11 @@ struct SyncModeView: View {
                     Image(systemName: "checkmark")
                         .foregroundStyle(Color.accentColor)
                         .fontWeight(.semibold)
+                        .accessibilityHidden(true)
                 }
             }
         }
         .foregroundStyle(.primary)
+        .accessibilityAddTraits(selectedMode == mode ? .isSelected : [])
     }
 }

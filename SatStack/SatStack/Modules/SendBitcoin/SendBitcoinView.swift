@@ -207,6 +207,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Clear Address")
     }
 
     private func buildPasteButton() -> some View {
@@ -218,6 +219,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .foregroundStyle(.blue)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Paste Address")
     }
 
     private func buildScanButton() -> some View {
@@ -229,6 +231,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 .foregroundStyle(.blue)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Scan QR Code")
     }
 
     // MARK: - Amount section
@@ -339,6 +342,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                     .foregroundStyle(.blue)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("About Network Fees")
             .sheet(isPresented: $viewModel.uiState.isPresentingFeeInfo) {
                 buildFeeInfoSheet()
             }
@@ -369,6 +373,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                 Image(systemName: option.icon)
                     .font(.title3)
                     .foregroundStyle(isSelected ? .blue : .secondary)
+                    .accessibilityHidden(true)
 
                 Text(option.title)
                     .font(.caption)
@@ -390,6 +395,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -573,6 +579,7 @@ struct SendBitcoinView<ViewModel: SendBitcoinViewModelProtocol>: View {
                         .tint(.white)
                 } else {
                     Image(systemName: "arrow.up.circle.fill")
+                        .accessibilityHidden(true)
                 }
                 Text("Review Transaction")
                     .fontWeight(.semibold)

@@ -27,8 +27,7 @@ struct SatsCardView: View {
     // MARK: - Icon
 
     private func buildIcon() -> some View {
-        Image(systemName: "creditcard.fill")
-            .font(.system(size: 56))
+        ScaledSymbol(systemName: "creditcard.fill", size: 56)
             .foregroundStyle(.purple)
     }
 
@@ -55,6 +54,7 @@ struct SatsCardView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "cart.fill")
+                    .accessibilityHidden(true)
                 Text("Buy a SatsCard")
             }
             .font(.subheadline)

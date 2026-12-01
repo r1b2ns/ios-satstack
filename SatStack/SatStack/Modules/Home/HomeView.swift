@@ -171,7 +171,8 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
                 WidgetView(
                     cornerIcon: config.item.cornerIcon,
                     cornerIconColor: config.item.cornerIconColor,
-                    onCornerAction: cornerAction(for: config.item)
+                    onCornerAction: cornerAction(for: config.item),
+                    actionHint: cornerActionHint(for: config.item)
                 ) {
                     buildWidgetContent(for: config)
                 }
@@ -296,6 +297,7 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
             Image(systemName: item.systemImage)
                 .font(.largeTitle)
                 .foregroundStyle(item.tintColor)
+                .accessibilityHidden(true)
             AppText(item.displayName, style: .headline)
                 .lineLimit(1)
             BalanceDisplayFormatView(sats: sats)
@@ -327,6 +329,16 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
         }
         #endif
         return { infoItem = item }
+    }
+
+    /// What tapping the card does, read by VoiceOver after the card's content.
+    private func cornerActionHint(for item: WidgetItem) -> LocalizedStringResource {
+        #if WALLET_ENABLED
+        if item == .walletBalance {
+            return LocalizedStringResource("Opens your wallets.", comment: "HomeView — VoiceOver hint of the wallet balance card")
+        }
+        #endif
+        return LocalizedStringResource("Shows what this value means.", comment: "HomeView — VoiceOver hint of a card that opens its information sheet")
     }
 
     // MARK: - Empty state
@@ -365,6 +377,7 @@ struct HomeView<ViewModel: HomeViewModelProtocol>: View {
             } label: {
                 Image(systemName: "square.grid.2x2")
             }
+            .accessibilityLabel("Customize Widgets")
         }
     }
 }

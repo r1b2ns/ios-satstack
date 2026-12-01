@@ -21,6 +21,7 @@ struct SatStackLiveActivity: Widget {
                         Image(systemName: "bitcoinsign.circle.fill")
                             .foregroundStyle(.orange)
                             .font(.title3)
+                            .accessibilityHidden(true)
                         Text(context.state.txId.txTruncated())
                             .font(.system(.caption, design: .monospaced))
                             .lineLimit(1)
@@ -44,6 +45,7 @@ struct SatStackLiveActivity: Widget {
                         Label("\(context.state.confirmations)", systemImage: "checkmark.seal.fill")
                             .font(.caption2)
                             .foregroundStyle(context.state.status.color)
+                            .accessibilityLabel(Text("\(context.state.confirmations) confirmations"))
 
                         if let fee = context.state.feeSats {
                             Label("\(fee) sats", systemImage: "bolt.fill")
@@ -59,15 +61,22 @@ struct SatStackLiveActivity: Widget {
                 Image(systemName: "bitcoinsign.circle.fill")
                     .foregroundStyle(.orange)
                     .font(.caption)
+                    .accessibilityHidden(true)
 
             } compactTrailing: {
                 HStack(spacing: 3) {
-                    Circle()
-                        .fill(context.state.status.color)
-                        .frame(width: 6, height: 6)
+                    StatusDot(
+                        color: context.state.status.color,
+                        symbol: context.state.status.symbolName,
+                        diameter: 6
+                    )
                     Text("\(context.state.confirmations)")
                         .font(.caption2.monospacedDigit())
                 }
+                // The dot's color is the only on-screen cue for the status.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(context.state.status.label))
+                .accessibilityValue(Text("\(context.state.confirmations) confirmations"))
 
             } minimal: {
                 Image(systemName: "bitcoinsign.circle.fill")
@@ -126,6 +135,7 @@ private struct LockScreenView: View {
                     Image(systemName: "bolt.fill")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text("\(fee) sats")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -145,6 +155,10 @@ private struct LockScreenView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
+        // The bar shows progress by position and color only: read it as text.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(context.state.status.label))
+        .accessibilityValue(Text("\(context.state.confirmations) confirmations"))
     }
 
     func buildProgressLabels() -> some View {
@@ -234,6 +248,7 @@ private struct LockScreenView: View {
             Image(systemName: confirmed ? "checkmark.circle.fill" : "clock")
                 .font(.caption2)
                 .foregroundStyle(confirmed ? Color.purple : Color.secondary)
+                .accessibilityHidden(true)
             Text(footerText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -279,9 +294,7 @@ private struct StatusBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Circle()
-                .fill(status.color)
-                .frame(width: 7, height: 7)
+            StatusDot(color: status.color, symbol: status.symbolName, diameter: 7)
             Text(status.label)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(status.color)
@@ -302,6 +315,17 @@ private extension TransactionStatus {
         case .failed:    return .red
         case .notFound:  return .gray
         case .unknown:   return .gray
+        }
+    }
+
+    /// Replaces the colored dot when "Differentiate Without Color" is on.
+    var symbolName: String {
+        switch self {
+        case .pending:   return "clock.fill"
+        case .confirmed: return "checkmark.circle.fill"
+        case .failed:    return "xmark.circle.fill"
+        case .notFound:  return "questionmark.circle.fill"
+        case .unknown:   return "questionmark.circle.fill"
         }
     }
 }

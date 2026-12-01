@@ -25,8 +25,7 @@ struct BuyMeACoffeeView: View {
 
     private func buildHeaderSection() -> some View {
         VStack(spacing: 12) {
-            Image(systemName: "cup.and.saucer.fill")
-                .font(.system(size: 56))
+            ScaledSymbol(systemName: "cup.and.saucer.fill", size: 56)
                 .foregroundStyle(Color.accentColor)
 
             Text("Support the Project")

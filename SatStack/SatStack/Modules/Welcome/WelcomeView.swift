@@ -102,6 +102,7 @@ struct WelcomeView: View {
                 .font(.title)
                 .foregroundStyle(iconColor)
                 .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -116,6 +117,7 @@ struct WelcomeView: View {
 
             Spacer(minLength: 0)
         }
+        .accessibilityElement(children: .combine)
     }
 
     #if WALLET_ENABLED

@@ -54,6 +54,7 @@ struct WalletCardView: View {
             Image(systemName: wallet.theme.systemImage)
                 .font(.title2)
                 .foregroundStyle(.white.opacity(0.9))
+                .accessibilityHidden(true)
             Spacer()
             buildStatusBadge()
         }
@@ -73,6 +74,7 @@ struct WalletCardView: View {
             HStack(spacing: 4) {
                 Image(systemName: "exclamationmark.circle")
                     .font(.caption2)
+                    .accessibilityHidden(true)
                 Text("SYNC ERROR")
                     .font(.caption2)
                     .fontWeight(.semibold)
@@ -93,6 +95,7 @@ struct WalletCardView: View {
         HStack(spacing: 4) {
             Image(systemName: "clock")
                 .font(.caption2)
+                .accessibilityHidden(true)
             Text("QUEUED")
                 .font(.caption2)
                 .fontWeight(.semibold)
@@ -185,6 +188,7 @@ struct WalletCardView: View {
         if let pending = wallet.pendingSats, pending > 0 {
             HStack(spacing: 4) {
                 Image(systemName: "clock")
+                    .accessibilityHidden(true)
                 Text("Pending")
                 BalanceDisplayFormatView(sats: pending)
             }

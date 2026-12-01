@@ -41,6 +41,7 @@ private struct SeedPhrasePrivacyShield: ViewModifier {
                 Image(systemName: "eye.slash.fill")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("Seed phrase hidden")
                     .font(.headline)
                 Text("It is hidden while the app is in the background or the screen is being recorded or shared.")

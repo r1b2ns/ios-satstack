@@ -68,6 +68,7 @@ struct FeedbackView: View {
             .resizable()
             .scaledToFit()
             .frame(width: 120, height: 120)
+            .accessibilityHidden(true)
     }
 
     // MARK: - Title

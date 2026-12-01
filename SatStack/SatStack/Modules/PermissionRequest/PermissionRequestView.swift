@@ -151,8 +151,7 @@ struct PermissionRequestView: View {
     // MARK: - Icon
 
     private func buildIcon() -> some View {
-        Image(systemName: permissionType.icon)
-            .font(.system(size: 64))
+        ScaledSymbol(systemName: permissionType.icon, size: 64)
             .foregroundStyle(permissionType.iconColor)
             .padding(24)
             .background(
@@ -186,6 +185,7 @@ struct PermissionRequestView: View {
                 .font(.title)
                 .foregroundStyle(feature.iconColor)
                 .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(feature.title)
@@ -200,6 +200,7 @@ struct PermissionRequestView: View {
 
             Spacer(minLength: 0)
         }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Buttons

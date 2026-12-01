@@ -99,6 +99,7 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard")
+                    .accessibilityHidden(true)
                 Text("Paste")
             }
         }

@@ -31,6 +31,7 @@ struct SettingsRowLabel: View {
                 .font(.title3)
                 .foregroundStyle(tint)
                 .frame(width: 28)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -46,6 +47,7 @@ struct SettingsRowLabel: View {
             Image(systemName: accessory.systemImage)
                 .foregroundStyle(.secondary)
                 .font(.caption)
+                .accessibilityHidden(true)
         }
     }
 }

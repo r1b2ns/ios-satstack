@@ -17,6 +17,8 @@ struct GreedFearWidget: View {
         VStack(alignment: .leading, spacing: 12) {
             buildHeader()
             buildColorBand()
+                // The score and its band name above already say what the band shows.
+                .accessibilityHidden(true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

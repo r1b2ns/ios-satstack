@@ -3808,6 +3808,212 @@
           }
         }
       }
+    },
+    "%lld confirmations" : {
+      "comment" : "TransactionListView — VoiceOver label of the confirmation count badge",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmation"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmations"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmação"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmações"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "About Network Fees" : {
+      "comment" : "SendBitcoinView — VoiceOver label of the info button next to the network fee",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobre as Taxas de Rede"
+          }
+        }
+      }
+    },
+    "Add %@" : {
+      "comment" : "CustomizeWidgetsView — VoiceOver label of the add button; %@ = widget name",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar %@"
+          }
+        }
+      }
+    },
+    "Add Wallet" : {
+      "comment" : "WalletsView — VoiceOver label of the + toolbar button",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar Carteira"
+          }
+        }
+      }
+    },
+    "All Wallets" : {
+      "comment" : "WalletsView — VoiceOver label of the back button that returns to the wallet stack",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as Carteiras"
+          }
+        }
+      }
+    },
+    "Clear Address" : {
+      "comment" : "SendBitcoinView — VoiceOver label of the button that clears the address field",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpar Endereço"
+          }
+        }
+      }
+    },
+    "Customize Widgets" : {
+      "comment" : "HomeView — VoiceOver label of the grid toolbar button",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizar Widgets"
+          }
+        }
+      }
+    },
+    "Halving epoch progress" : {
+      "comment" : "Halving card and widget — VoiceOver label of the epoch progress bar",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progresso da época até o halving"
+          }
+        }
+      }
+    },
+    "Opens your wallets." : {
+      "comment" : "HomeView — VoiceOver hint of the wallet balance card",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre suas carteiras."
+          }
+        }
+      }
+    },
+    "Paste Address" : {
+      "comment" : "SendBitcoinView — VoiceOver label of the paste button of the address field",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colar Endereço"
+          }
+        }
+      }
+    },
+    "Received" : {
+      "comment" : "WalletsTransactionsView — VoiceOver label of the icon of an incoming transaction",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recebida"
+          }
+        }
+      }
+    },
+    "Sent" : {
+      "comment" : "WalletsTransactionsView — VoiceOver label of the icon of an outgoing transaction",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviada"
+          }
+        }
+      }
+    },
+    "Scan QR Code" : {
+      "comment" : "SendBitcoinView — VoiceOver label of the QR scanner button",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear QR Code"
+          }
+        }
+      }
+    },
+    "Shows this wallet's transactions." : {
+      "comment" : "WalletsView — VoiceOver hint of a wallet card in the stack",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra as transações desta carteira."
+          }
+        }
+      }
+    },
+    "Shows what this value means." : {
+      "comment" : "HomeView — VoiceOver hint of a card that opens its information sheet",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra o que este valor significa."
+          }
+        }
+      }
+    },
+    "Wallet Settings" : {
+      "comment" : "WalletsView — VoiceOver label of the gear toolbar button",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurações da Carteira"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

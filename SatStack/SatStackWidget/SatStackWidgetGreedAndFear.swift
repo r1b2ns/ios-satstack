@@ -80,12 +80,21 @@ struct GreedAndFearWidgetView: View {
 
     @Environment(\.widgetFamily) private var family
 
+    /// Point size of the score: 32 at the default text size, scaled with Dynamic Type.
+    @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 32
+
+    init(entry: GreedAndFearWidgetEntry) {
+        self.entry = entry
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let index = entry.state.value, let score = index.score {
                 buildHeader(label: index.displayClassification, score: score)
                 if family != .systemSmall {
                     buildColorBand(score: score)
+                        // The score and its band name already say what the band shows.
+                        .accessibilityHidden(true)
                 }
             } else {
                 buildUnavailableHeader()
@@ -133,7 +142,7 @@ struct GreedAndFearWidgetView: View {
 
     private func buildScoreLabel(_ score: Int) -> some View {
         Text("\(score)")
-            .font(.system(size: 32, weight: .bold, design: .rounded))
+            .font(.system(size: scoreSize, weight: .bold, design: .rounded))
             .foregroundStyle(scoreColor(score))
     }
 

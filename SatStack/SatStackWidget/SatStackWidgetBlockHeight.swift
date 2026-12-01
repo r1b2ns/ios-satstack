@@ -76,6 +76,7 @@ struct BlockHeightWidgetView: View {
         Image(systemName: "cube.fill")
             .font(.largeTitle)
             .foregroundStyle(Color.blue)
+            .accessibilityHidden(true)
     }
 
     private func buildTitle() -> some View {

@@ -60,6 +60,7 @@ struct OpenSourceView: View {
                     .font(.title3)
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 28)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(package.name)
@@ -78,6 +79,7 @@ struct OpenSourceView: View {
                 Image(systemName: "arrow.up.right")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
         }
         .foregroundStyle(.primary)

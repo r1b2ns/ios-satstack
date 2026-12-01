@@ -83,6 +83,7 @@ struct NextHalvingWidgetView: View {
             Image(systemName: "calendar.badge.clock")
                 .font(.largeTitle)
                 .foregroundStyle(Color.purple)
+                .accessibilityHidden(true)
             if let fetchedAt = entry.state.lastUpdated {
                 Spacer(minLength: 4)
                 WidgetLastUpdatedLabel(fetchedAt: fetchedAt)
@@ -115,6 +116,7 @@ struct NextHalvingWidgetView: View {
     private func buildProgressBar(_ info: HalvingInfo) -> some View {
         ProgressView(value: info.epochProgress)
             .tint(.purple)
+            .accessibilityLabel("Halving epoch progress")
     }
 }
 

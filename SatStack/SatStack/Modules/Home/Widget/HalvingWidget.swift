@@ -31,6 +31,7 @@ struct HalvingWidget: View {
         Image(systemName: "calendar.badge.clock")
             .font(.largeTitle)
             .foregroundStyle(Color.purple)
+            .accessibilityHidden(true)
     }
 
     private func buildTitle() -> some View {
@@ -50,6 +51,7 @@ struct HalvingWidget: View {
     private func buildProgressBar() -> some View {
         ProgressView(value: epochProgress)
             .tint(.purple)
+            .accessibilityLabel("Halving epoch progress")
     }
 
     // MARK: - Computed labels

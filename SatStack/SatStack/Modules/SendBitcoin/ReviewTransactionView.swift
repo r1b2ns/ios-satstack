@@ -192,6 +192,7 @@ struct ReviewTransactionView<ViewModel: SendBitcoinViewModelProtocol>: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "paperplane.fill")
+                    .accessibilityHidden(true)
                 Text("Send")
                     .fontWeight(.semibold)
             }

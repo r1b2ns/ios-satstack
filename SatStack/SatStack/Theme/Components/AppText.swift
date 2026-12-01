@@ -59,6 +59,9 @@ struct AppText: View {
     private let style: AppTextStyle
     private let color: AppTextColor
 
+    /// Point size of `.scoreLarge`: 48 at the default text size, scaled with Dynamic Type.
+    @ScaledMetric(relativeTo: .largeTitle) private var scoreLargeSize: CGFloat = 48
+
     /// Localized text: `key` is looked up in the String Catalog.
     init(_ key: LocalizedStringKey, style: AppTextStyle = .body, color: AppTextColor = .primary) {
         self.init(text: Text(key), style: style, color: color)
@@ -106,7 +109,7 @@ struct AppText: View {
         case .caption:     return .caption
         case .caption2:    return .caption2
         case .monospaced:  return .system(.footnote, design: .monospaced)
-        case .scoreLarge:  return .system(size: 48, weight: .bold, design: .rounded)
+        case .scoreLarge:  return .system(size: scoreLargeSize, weight: .bold, design: .rounded)
         }
     }
 

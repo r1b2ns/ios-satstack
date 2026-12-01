@@ -12,6 +12,18 @@ struct IconWidgetContent: View {
     let tintColor: Color
     let size: WidgetSize
 
+    /// Icon size of the expanded layout: 40 pt at the default text size, scaled with
+    /// Dynamic Type.
+    @ScaledMetric(relativeTo: .largeTitle) private var expandedIconSize: CGFloat = 40
+
+    init(image: Image, title: String, subtitle: String, tintColor: Color, size: WidgetSize) {
+        self.image = image
+        self.title = title
+        self.subtitle = subtitle
+        self.tintColor = tintColor
+        self.size = size
+    }
+
     var body: some View {
         Group {
             if size == .expanded {
@@ -31,6 +43,7 @@ struct IconWidgetContent: View {
             image
                 .font(.largeTitle)
                 .foregroundStyle(tintColor)
+                .accessibilityHidden(true)
             AppText(title, style: .headline)
                 .lineLimit(1)
             AppText(subtitle, style: .caption, color: .secondary)
@@ -41,8 +54,9 @@ struct IconWidgetContent: View {
     private func buildExpandedLayout() -> some View {
         HStack(alignment: .center, spacing: 16) {
             image
-                .font(.system(size: 40))
+                .font(.system(size: expandedIconSize))
                 .foregroundStyle(tintColor)
+                .accessibilityHidden(true)
             buildExpandedTextStack()
         }
     }

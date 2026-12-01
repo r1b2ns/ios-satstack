@@ -679,6 +679,58 @@
           }
         }
       }
+    },
+    "%lld confirmations" : {
+      "comment" : "SatStackLiveActivity — VoiceOver text of the confirmation count",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmation"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmations"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmação"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld confirmações"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Halving epoch progress" : {
+      "comment" : "Halving widget — VoiceOver label of the epoch progress bar",
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progresso da época até o halving"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

@@ -81,6 +81,7 @@ struct RegisterTransactionView<ViewModel: RegisterTransactionViewModelProtocol>:
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard")
+                    .accessibilityHidden(true)
                 Text("Paste")
             }
         }
@@ -112,6 +113,7 @@ struct RegisterTransactionView<ViewModel: RegisterTransactionViewModelProtocol>:
         if viewModel.uiState.statusIsSuccess, !viewModel.uiState.statusMessage.isEmpty {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
+                    .accessibilityHidden(true)
                 AppText(viewModel.uiState.statusMessage, style: .subheadline, color: .custom(.green))
             }
             .foregroundStyle(Color.green)

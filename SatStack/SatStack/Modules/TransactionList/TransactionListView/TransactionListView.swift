@@ -201,6 +201,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -226,6 +227,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
 
     private func buildConfirmationsLabel(_ confirmations: Int) -> some View {
         AppText("\(confirmations) conf.", style: .caption, color: .secondary)
+            .accessibilityLabel(Text("\(confirmations) confirmations"))
     }
 
     @ViewBuilder
@@ -262,6 +264,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
             } label: {
                 Image(systemName: "plus")
             }
+            .accessibilityLabel("Watch Transaction")
         }
     }
 }

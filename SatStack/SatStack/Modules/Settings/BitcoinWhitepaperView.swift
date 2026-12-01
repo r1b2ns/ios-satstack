@@ -22,6 +22,7 @@ struct BitcoinWhitepaperView: View {
                     ShareLink(item: pdfURL) {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .accessibilityLabel("Share")
                 }
             }
     }

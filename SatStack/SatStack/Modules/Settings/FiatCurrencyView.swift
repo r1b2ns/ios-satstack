@@ -28,6 +28,7 @@ struct FiatCurrencyView: View {
                 Text(currency.flag)
                     .font(.title2)
                     .frame(width: 36)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(currency.rawValue)
@@ -44,6 +45,7 @@ struct FiatCurrencyView: View {
             }
         }
         .foregroundStyle(.primary)
+        .accessibilityAddTraits(selectedCurrency == currency ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -59,6 +61,7 @@ struct FiatCurrencyView: View {
                 Image(systemName: "checkmark")
                     .foregroundStyle(Color.accentColor)
                     .fontWeight(.semibold)
+                    .accessibilityHidden(true)
             }
         }
     }
