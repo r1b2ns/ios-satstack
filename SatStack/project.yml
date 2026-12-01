@@ -3,7 +3,9 @@ name: SatStack
 options:
   deploymentTarget:
     iOS: "17.0"
-  xcodeVersion: "16.3"
+  # Xcode 26 (Swift 6.2) is required: the code uses isolated conformances
+  # (`final class X: @MainActor P`), which earlier compilers reject.
+  xcodeVersion: "26.0"
   developmentRegion: en
   # Create a group for every intermediate folder, so the navigator mirrors the file system
   createIntermediateGroups: true

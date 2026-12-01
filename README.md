@@ -36,7 +36,7 @@ Updates are delivered via **APNs (Apple Push Notification service)**, with no ne
 
 ## Requirements
 
-- Xcode 16+
+- Xcode 26+ (Swift 6.2)
 - iPhone running iOS 17+ (Live Activities do not work on the Simulator)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) installed (`brew install xcodegen`)
 - **Apple Developer account** with push notifications capability
