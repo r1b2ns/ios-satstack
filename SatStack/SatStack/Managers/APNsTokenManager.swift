@@ -20,7 +20,7 @@ class APNsTokenManager: ObservableObject {
     func saveToken(_ token: String) {
         self.deviceToken = token
         storage.set(token, forKey: tokenKey)
-        Log.print.info("💾 APNs token saved: \(token)")
+        Log.print.info("💾 APNs token saved: \(Log.redacted(token))")
     }
 
     /// Clears the APNs device token.

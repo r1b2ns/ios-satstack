@@ -42,7 +42,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // Convert the token to a hexadecimal string
         let tokenString = deviceToken.map { String(format: "%02x", $0) }.joined()
 
-        Log.print.info("✅ APNs token received: \(tokenString)")
+        Log.print.info("✅ APNs token received: \(Log.redacted(tokenString))")
 
         // Save the token to the manager
         APNsTokenManager.shared.saveToken(tokenString)
@@ -65,7 +65,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         Log.print.info("👆 User interacted with notification")
 
+        // Log only the payload's top-level keys: values may carry txids or tokens.
         let userInfo = response.notification.request.content.userInfo
-        Log.print.info("📦 Payload: \(userInfo)")
+        let payloadKeys = userInfo.keys.map { "\($0)" }.sorted().joined(separator: ", ")
+        Log.print.info("📦 Payload keys: [\(payloadKeys)]")
     }
 }
