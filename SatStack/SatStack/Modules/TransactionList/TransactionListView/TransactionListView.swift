@@ -40,7 +40,6 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
 
     @ObservedObject var viewModel: ViewModel
     @EnvironmentObject private var coordinator: TransactionListCoordinator
-    @Environment(\.openURL) private var openURL
 
     @State private var showNotificationPermission = false
     @State private var showNotificationDeniedAlert = false
@@ -80,7 +79,6 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                         Task { await viewModel.loadTransactions() }
                     }
                 }
-                .navigationDestinations()
         }
     }
 
@@ -155,8 +153,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
             Section(title) {
                 ForEach(transactions, id: \.txId) { transaction in
                     Button {
-                        guard let url = NetworkConfig.transactionURL(txid: transaction.txId) else { return }
-                        openURL(url)
+                        coordinator.showTransaction(txId: transaction.txId)
                     } label: {
                         buildTransactionRow(transaction)
                     }
@@ -264,20 +261,6 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                 }
             } label: {
                 Image(systemName: "plus")
-            }
-        }
-    }
-}
-
-// MARK: - Navigation destinations
-
-private extension View {
-    @ViewBuilder
-    func navigationDestinations() -> some View {
-        self.navigationDestination(for: TransactionListRoute.self) { route in
-            switch route {
-            case .detail(let txId):
-                Text("Detail: \(txId)")
             }
         }
     }

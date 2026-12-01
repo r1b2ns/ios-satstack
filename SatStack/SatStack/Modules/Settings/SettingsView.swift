@@ -59,6 +59,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
                     buildFiatCurrencyRow()
                 }
                 Section("About") {
+                    buildAboutAppRow()
                     buildBitcoinWhitepaperRow()
                     buildProjectOnGitHubRow()
                     buildOpenSourceRow()
@@ -89,8 +90,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
 
     private func buildAPNsTokenIndicator() -> some View {
         Button {
-            guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
-            UIApplication.shared.open(url)
+            coordinator.navigateToNotifications()
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: viewModel.uiState.hasAPNsToken
@@ -245,6 +245,37 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
         .foregroundStyle(.foreground)
     }
 
+    // MARK: - About the app
+
+    private func buildAboutAppRow() -> some View {
+        Button {
+            coordinator.navigateToAbout()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "info.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("About SatStack")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                    Text("Version and network")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+            }
+        }
+        .foregroundStyle(.foreground)
+    }
+
     // MARK: - Bitcoin Whitepaper
 
     private func buildBitcoinWhitepaperRow() -> some View {
@@ -279,7 +310,7 @@ struct SettingsView<ViewModel: SettingsViewModelProtocol>: View {
     // MARK: - Project on GitHub
 
     private func buildProjectOnGitHubRow() -> some View {
-        Link(destination: URL(string: "https://github.com/r1b2ns/ios-satstack")!) {
+        Link(destination: ProjectLinks.sourceCode) {
             HStack(spacing: 12) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right")
                     .font(.title3)
@@ -420,9 +451,9 @@ private extension View {
         self.navigationDestination(for: SettingsRoute.self) { route in
             switch route {
             case .notifications:
-                Text("Notifications")
+                NotificationsViewFactory.build()
             case .about:
-                Text("About")
+                AboutViewFactory.build()
             case .network:
                 NetworkStatusView()
             case .openSourceSoftware:

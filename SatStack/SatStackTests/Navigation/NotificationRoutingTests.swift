@@ -73,14 +73,27 @@ final class NotificationRoutingTests: XCTestCase {
 
     // MARK: - TransactionListCoordinator
 
-    func test_transactionListCoordinator_openTransaction_showsOnlyThatTransaction() {
-        let sut = TransactionListCoordinator()
-        sut.path.append(TransactionListRoute.detail(txId: "other"))
+    func test_transactionListCoordinator_openTransaction_closesTheModuleAndOpensTheExplorer() {
+        var openedURLs: [URL] = []
+        let sut = TransactionListCoordinator(openURL: { openedURLs.append($0) })
+        sut.path.append("other screen")
         sut.presentRegisterTransaction()
 
         sut.openTransaction(txId: Self.txId)
 
-        XCTAssertEqual(sut.path, NavigationPath([TransactionListRoute.detail(txId: Self.txId)]))
+        XCTAssertTrue(sut.path.isEmpty)
+        XCTAssertFalse(sut.showRegisterTransaction)
+        XCTAssertEqual(openedURLs, [NetworkConfig.transactionURL(txid: Self.txId)].compactMap { $0 })
+        XCTAssertTrue(openedURLs.first?.absoluteString.hasSuffix("/tx/\(Self.txId)") ?? false)
+    }
+
+    func test_transactionListCoordinator_showTransaction_opensTheSameURLAsARowTap() {
+        var openedURLs: [URL] = []
+        let sut = TransactionListCoordinator(openURL: { openedURLs.append($0) })
+
+        sut.showTransaction(txId: Self.txId)
+
+        XCTAssertEqual(openedURLs, [NetworkConfig.transactionURL(txid: Self.txId)].compactMap { $0 })
         XCTAssertFalse(sut.showRegisterTransaction)
     }
 }
