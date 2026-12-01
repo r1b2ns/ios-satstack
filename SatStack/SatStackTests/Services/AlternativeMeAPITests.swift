@@ -43,7 +43,7 @@ final class AlternativeMeAPITests: XCTestCase {
     // MARK: - Endpoint
 
     func test_fetchFearAndGreedIndex_callsCorrectEndpoint() async throws {
-        try await sut.fetchFearAndGreedIndex()
+        _ = try await sut.fetchFearAndGreedIndex()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://api.alternative.me/fng/")
@@ -51,15 +51,16 @@ final class AlternativeMeAPITests: XCTestCase {
     }
 
     func test_fetchFearAndGreedIndex_callsPerformExactlyOnce() async throws {
-        try await sut.fetchFearAndGreedIndex()
+        let response = try await sut.fetchFearAndGreedIndex()
 
         XCTAssertEqual(mockNetwork.callCount, 1)
+        XCTAssertEqual(response.data.first?.value, "72", "The response of that one call is returned")
     }
 
     // MARK: - Headers
 
     func test_fetchFearAndGreedIndex_setsContentTypeHeader() async throws {
-        try await sut.fetchFearAndGreedIndex()
+        _ = try await sut.fetchFearAndGreedIndex()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
@@ -68,7 +69,7 @@ final class AlternativeMeAPITests: XCTestCase {
     // MARK: - Body
 
     func test_fetchFearAndGreedIndex_sendsNoBody() async throws {
-        try await sut.fetchFearAndGreedIndex()
+        _ = try await sut.fetchFearAndGreedIndex()
 
         let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
         XCTAssertNil(request.httpBody, "GET request should not include a body")
@@ -123,7 +124,7 @@ final class AlternativeMeAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.networkError(URLError(.notConnectedToInternet))
 
         do {
-            try await sut.fetchFearAndGreedIndex()
+            _ = try await sut.fetchFearAndGreedIndex()
             XCTFail("Expected the error to be propagated")
         } catch HTTPError.networkError {
             // ✓
@@ -136,7 +137,7 @@ final class AlternativeMeAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.internalServerError
 
         await assertThrowsHTTPError(.internalServerError) {
-            try await self.sut.fetchFearAndGreedIndex()
+            _ = try await self.sut.fetchFearAndGreedIndex()
         }
     }
 
@@ -144,7 +145,7 @@ final class AlternativeMeAPITests: XCTestCase {
         mockNetwork.stubbedError = HTTPError.notFound
 
         await assertThrowsHTTPError(.notFound) {
-            try await self.sut.fetchFearAndGreedIndex()
+            _ = try await self.sut.fetchFearAndGreedIndex()
         }
     }
 }
