@@ -14,17 +14,15 @@ struct SatStackApp: App {
     @State private var showWelcome = !UserDefaults.standard.bool(forKey: "hasSeenWelcome")
 
     /// Shared ModelContainer for SwiftData persistence.
-    /// Created once at app launch; the schema includes only `PersistedItem`.
+    /// Created once at app launch from the versioned schema (`SatStackSchemaV1`).
+    /// A store that cannot be opened is recovered instead of crashing the app:
+    /// see `ModelContainerFactory`.
     private let modelContainer: ModelContainer
 
     init() {
-        do {
-            let container = try ModelContainer(for: PersistedItem.self)
-            self.modelContainer = container
-            SwiftDataStorable.shared = SwiftDataStorable(modelContainer: container)
-        } catch {
-            fatalError("Failed to create ModelContainer: \(error)")
-        }
+        let container = ModelContainerFactory.makeAppContainer()
+        self.modelContainer = container
+        SwiftDataStorable.shared = SwiftDataStorable(modelContainer: container)
 
         #if DEBUG
         // Show every tip again on each debug launch; never wipe tip state in production.
