@@ -5,11 +5,11 @@ options:
     iOS: "17.0"
   xcodeVersion: "16.3"
   developmentRegion: en
-  # Garante que o xcodeproj gerado fique na mesma pasta deste arquivo
+  # Create a group for every intermediate folder, so the navigator mirrors the file system
   createIntermediateGroups: true
   groupSortPosition: none
 
-# ─── Configurações a nível de projeto (equivale aos XCBuildConfiguration do root) ───
+# ─── Project-level settings (the root project's XCBuildConfiguration) ───
 settings:
   base:
     ALWAYS_SEARCH_USER_PATHS: NO
@@ -95,13 +95,13 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
 
-    # Fontes do app + tipos compartilhados com o widget extension
+    # App sources + types shared with the widget extension
     sources:
       - path: SatStack
       - path: Shared
 
-    # Info.plist gerenciado pelo XcodeGen — source of truth está aqui.
-    # "properties" faz o XcodeGen gerar/sobrescrever o arquivo em cada "xcodegen generate".
+    # Info.plist managed by XcodeGen — this file is the source of truth.
+    # "properties" makes XcodeGen generate/overwrite the file on every "xcodegen generate".
     info:
       path: SatStack/Info.plist
       properties:
@@ -119,7 +119,7 @@ targets:
         # ── Launch screen ──────────────────────────────────────────────
         UILaunchStoryboardName: LaunchScreen
 
-        # ── Cenas ─────────────────────────────────────────────────────────
+        # ── Scenes ────────────────────────────────────────────────────────
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations: {}
@@ -166,7 +166,7 @@ targets:
             CFBundleURLSchemes:
               - satstack
 
-        # ── Configurações de servidor (lidas em runtime via Bundle.main) ───
+        # ── Server settings (read at runtime via Bundle.main) ────────────
         MempoolMonitorScheme: "$(MEMPOOL_MONITOR_SCHEME)"
         MempoolMonitorHost: "$(MEMPOOL_MONITOR_HOST)"
         MempoolMonitorHostApiKey: "$(MEMPOOL_MONITOR_HOST_API_KEY)"
@@ -204,14 +204,16 @@ targets:
         outputFiles:
           - $(DERIVED_FILE_DIR)/WalletInfo.plist
 
-    # ─── xcconfig local (não versionado) ────────────────────────────────────
-    # Contém PRODUCT_BUNDLE_IDENTIFIER e outras chaves privadas.
-    # Crie o arquivo a partir do template: cp Configs/Local.xcconfig.template Configs/Local.xcconfig
+    # ─── Per-configuration xcconfig files (not version-controlled) ─────────
+    # Hold PRODUCT_BUNDLE_IDENTIFIER, signing, App Group and other private keys.
+    # Create them from the templates:
+    #   cp Configs/Debug.xcconfig.template Configs/Debug.xcconfig
+    #   cp Configs/Release.xcconfig.template Configs/Release.xcconfig
     configFiles:
       Debug: Configs/Debug.xcconfig
       Release: Configs/Release.xcconfig
 
-    # ─── Configurações a nível de target ────────────────────────────────────
+    # ─── Target-level settings ──────────────────────────────────────────────
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
@@ -221,8 +223,8 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"
-        # MARKETING_VERSION → definido em Configs/Debug|Release.xcconfig
-        # PRODUCT_BUNDLE_IDENTIFIER → definido em Configs/Debug|Release.xcconfig
+        # MARKETING_VERSION → set in Configs/Debug|Release.xcconfig
+        # PRODUCT_BUNDLE_IDENTIFIER → set in Configs/Debug|Release.xcconfig
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_VERSION: "5.0"
@@ -271,11 +273,11 @@ targets:
             - "$(SRCROOT)/SatStack/Modules/Settings/BuyMeACoffeeView.swift"
             - "$(SRCROOT)/Shared/WalletSyncActivityAttributes.swift"
 
-    # ─── Widget extension embutido no app ────────────────────────────────────
+    # ─── Widget extension embedded in the app ────────────────────────────────
     dependencies:
       - target: SatStackWidget
         embed: true
-      # netfox: apenas importado/iniciado em DEBUG — ver AppDelegate.swift
+      # netfox: only imported/started in DEBUG — see AppDelegate.swift
       - package: netfox
         product: netfox
       - package: bdk-swift
@@ -288,12 +290,12 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
 
-    # Fontes do widget + tipos compartilhados com o app
+    # Widget sources + types shared with the app
     sources:
       - path: SatStackWidget
       - path: Shared
 
-    # Info.plist do widget — gerenciado pelo XcodeGen
+    # Widget Info.plist — managed by XcodeGen
     info:
       path: SatStackWidget/Info.plist
       properties:
@@ -306,19 +308,19 @@ targets:
         CFBundlePackageType:          "XPC!"
         CFBundleShortVersionString:   "$(MARKETING_VERSION)"
         CFBundleVersion:              "$(CURRENT_PROJECT_VERSION)"
-        # Ponto de extensão obrigatório para WidgetKit / Live Activities
+        # Extension point required by WidgetKit / Live Activities
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
         # ── App Groups identifier (shared with main app) ──────────────────
         APP_GROUP_IDENTIFIER: "$(APP_GROUP_IDENTIFIER)"
 
-    # Same xcconfig chain as the app — Debug/Release include Local.xcconfig
+    # Same xcconfig files as the app: Configs/Debug.xcconfig and Configs/Release.xcconfig
     configFiles:
       Debug: Configs/Debug.xcconfig
       Release: Configs/Release.xcconfig
 
-    # ─── Configurações a nível de target ────────────────────────────────────
+    # ─── Target-level settings ──────────────────────────────────────────────
     settings:
       base:
         # CODE_SIGN_STYLE and DEVELOPMENT_TEAM are set per-configuration in xcconfig files.
@@ -326,13 +328,13 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../../Frameworks"
-        # MARKETING_VERSION → definido em Configs/Debug|Release.xcconfig
-        # Bundle ID vem da chave PRODUCT_BUNDLE_IDENTIFIER_WIDGET do Debug|Release.xcconfig
+        # MARKETING_VERSION → set in Configs/Debug|Release.xcconfig
+        # Bundle ID comes from PRODUCT_BUNDLE_IDENTIFIER_WIDGET in Debug|Release.xcconfig
         PRODUCT_BUNDLE_IDENTIFIER: "$(PRODUCT_BUNDLE_IDENTIFIER_WIDGET)"
         PRODUCT_NAME: "$(TARGET_NAME)"
         # Profile defined per-configuration in Debug|Release.xcconfig via PROVISIONING_PROFILE_SPECIFIER_WIDGET
         PROVISIONING_PROFILE_SPECIFIER: "$(PROVISIONING_PROFILE_SPECIFIER_WIDGET)"
-        # Não instala a extension como artefato independente
+        # Do not install the extension as a standalone product
         SKIP_INSTALL: YES
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -358,7 +360,7 @@ targets:
     sources:
       - path: SatStackTests
 
-    # Info.plist gerado pelo XcodeGen (não versionar — está no .gitignore)
+    # Info.plist generated by XcodeGen (not version-controlled — it is in .gitignore)
     info:
       path: SatStackTests/Info.plist
       properties:
@@ -371,21 +373,21 @@ targets:
         CFBundleShortVersionString:   "$(MARKETING_VERSION)"
         CFBundleVersion:              "$(CURRENT_PROJECT_VERSION)"
 
-    # Same xcconfig chain as the app — Debug/Release include Local.xcconfig
+    # Same xcconfig files as the app: Configs/Debug.xcconfig and Configs/Release.xcconfig
     configFiles:
       Debug: Configs/Debug.xcconfig
       Release: Configs/Release.xcconfig
 
     settings:
       base:
-        # Carrega o test bundle dentro do processo do app host, permitindo
-        # @testable import SatStack e acesso a tipos internos.
+        # Loads the test bundle into the host app process, which enables
+        # @testable import SatStack and access to internal types.
         BUNDLE_LOADER:        "$(TEST_HOST)"
         TEST_HOST:            "$(BUILT_PRODUCTS_DIR)/SatStack.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SatStack"
         # CODE_SIGN_STYLE and DEVELOPMENT_TEAM are set per-configuration in xcconfig files.
         CURRENT_PROJECT_VERSION: "1"
-        # MARKETING_VERSION → definido em Configs/Debug|Release.xcconfig
-        # Bundle ID vem da chave PRODUCT_BUNDLE_IDENTIFIER_TESTS do Debug|Release.xcconfig
+        # MARKETING_VERSION → set in Configs/Debug|Release.xcconfig
+        # Bundle ID comes from PRODUCT_BUNDLE_IDENTIFIER_TESTS in Debug|Release.xcconfig
         PRODUCT_BUNDLE_IDENTIFIER: "$(PRODUCT_BUNDLE_IDENTIFIER_TESTS)"
         PRODUCT_NAME:         "$(TARGET_NAME)"
         SWIFT_VERSION:        "5.0"
@@ -395,15 +397,15 @@ targets:
       - target: SatStack
 
 # ─── Schemes ──────────────────────────────────────────────────────────────────
-# Widget extensions não podem ser lançadas diretamente — precisam do app host.
-# O scheme do widget é configurado para lançar o SatStack como executable,
-# o que instala o app (que já embute o widget) e permite debug/preview da extension.
+# Widget extensions cannot be launched on their own — they need the host app.
+# The widget scheme launches SatStack as its executable, which installs the app
+# (the widget is embedded in it) and allows debugging/previewing the extension.
 schemes:
   SatStack Development:
     build:
       targets:
         SatStack:      all
-        SatStackWidget: all          # widget é embutido no app
+        SatStackWidget: all          # the widget is embedded in the app
         SatStackTests: [build, test]
     run:
       config: Debug
@@ -439,11 +441,11 @@ schemes:
   SatStackWidget:
     build:
       targets:
-        SatStack: all           # garante que o app host seja buildado junto
+        SatStack: all           # builds the host app too
         SatStackWidget: all
     run:
       config: Debug
-      executable: SatStack      # lança o app host, não a extension isolada
+      executable: SatStack      # launches the host app, not the extension alone
     profile:
       config: Release
       executable: SatStack
@@ -451,7 +453,7 @@ schemes:
   SatStackTests:
     build:
       targets:
-        SatStack:      [build, test]   # app host obrigatório para bundle loader
+        SatStack:      [build, test]   # host app required by the bundle loader
         SatStackTests: [build, test]
     test:
       config: Debug
