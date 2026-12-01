@@ -108,10 +108,14 @@ extension UserDefaults {
             return FiatCurrency(rawValue: raw) ?? .usd
         }
         set {
-            set(newValue.rawValue, forKey: Self.preferredCurrencyKey)
-            // Sync to App Group so the widget extension can read the preference
-            AppGroupStore.defaults.set(newValue.rawValue, forKey: AppGroupStore.preferredFiatCurrencyKey)
+            setPreferredFiatCurrency(newValue, appGroup: AppGroupStore.defaults)
         }
+    }
+
+    /// Stores `currency` and mirrors it to `appGroup`, where the widget extension reads it.
+    func setPreferredFiatCurrency(_ currency: FiatCurrency, appGroup: UserDefaults) {
+        set(currency.rawValue, forKey: Self.preferredCurrencyKey)
+        appGroup.set(currency.rawValue, forKey: AppGroupStore.preferredFiatCurrencyKey)
     }
 }
 
@@ -126,18 +130,23 @@ extension UserDefaults {
             return BalanceDisplayFormat(rawValue: raw) ?? .bitcoin
         }
         set {
-            set(newValue.rawValue, forKey: Self.preferredBalanceFormatKey)
-            // Sync to App Group so the widget extension (Live Activity) can read the preference
-            AppGroupStore.defaults.set(newValue.rawValue, forKey: Self.preferredBalanceFormatKey)
+            setPreferredBalanceFormat(newValue, appGroup: AppGroupStore.defaults)
         }
     }
 
-    /// Copies the stored balance format to the App Group without changing it.
+    /// Stores `format` and mirrors it to `appGroup`, where the widget extension (Live
+    /// Activity) reads it.
+    func setPreferredBalanceFormat(_ format: BalanceDisplayFormat, appGroup: UserDefaults) {
+        set(format.rawValue, forKey: Self.preferredBalanceFormatKey)
+        appGroup.set(format.rawValue, forKey: AppGroupStore.preferredBalanceFormatKey)
+    }
+
+    /// Copies the stored balance format to `appGroup` without changing it.
     ///
     /// Call once at launch so a choice saved before the App Group mirror existed
     /// also reaches the widget extension.
-    func syncPreferredBalanceFormatToAppGroup() {
-        AppGroupStore.defaults.set(preferredBalanceFormat.rawValue, forKey: Self.preferredBalanceFormatKey)
+    func syncPreferredBalanceFormatToAppGroup(_ appGroup: UserDefaults = AppGroupStore.defaults) {
+        appGroup.set(preferredBalanceFormat.rawValue, forKey: AppGroupStore.preferredBalanceFormatKey)
     }
 }
 

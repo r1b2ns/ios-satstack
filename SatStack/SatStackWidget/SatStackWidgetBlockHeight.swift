@@ -51,7 +51,7 @@ struct BlockHeightProvider: TimelineProvider {
     private func resolveState() async -> WidgetDataState<Int> {
         let state = await WidgetEntryResolver.resolve(
             fetch: WidgetDataFetcher.halvingInfo,
-            lastKnown: AppGroupStore.loadHalving
+            lastKnown: { AppGroupStore.loadHalving() }
         )
         return state.map(\.currentBlockHeight)
     }

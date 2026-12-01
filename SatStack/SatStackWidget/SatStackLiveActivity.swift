@@ -345,7 +345,7 @@ private extension Double {
     var balanceFormatted: String {
         // Round instead of truncating: 0.29 BTC is 28,999,999.999… in binary floating point.
         let sats = UInt64((abs(self) * 100_000_000).rounded())
-        switch AppGroupStore.defaults.string(forKey: "preferredBalanceFormat") {
+        switch AppGroupStore.preferredBalanceFormatRawValue() {
         case "sats":
             let formatter = NumberFormatter()
             formatter.numberStyle = .decimal

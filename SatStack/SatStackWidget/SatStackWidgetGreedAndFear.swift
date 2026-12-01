@@ -54,7 +54,7 @@ struct GreedAndFearProvider: TimelineProvider {
     private func resolveState() async -> WidgetDataState<FearAndGreedEntry> {
         await WidgetEntryResolver.resolve(
             fetch: WidgetDataFetcher.fearAndGreed,
-            lastKnown: AppGroupStore.loadFearAndGreed
+            lastKnown: { AppGroupStore.loadFearAndGreed() }
         )
     }
 }

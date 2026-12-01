@@ -46,7 +46,7 @@ struct TransactionFeeProvider: TimelineProvider {
     private func resolveState() async -> WidgetDataState<RecommendedFeesResponse> {
         await WidgetEntryResolver.resolve(
             fetch: WidgetDataFetcher.recommendedFees,
-            lastKnown: AppGroupStore.loadFees
+            lastKnown: { AppGroupStore.loadFees() }
         )
     }
 }

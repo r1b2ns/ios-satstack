@@ -47,7 +47,7 @@ struct NextHalvingProvider: TimelineProvider {
     private func resolveState() async -> WidgetDataState<HalvingInfo> {
         await WidgetEntryResolver.resolve(
             fetch: WidgetDataFetcher.halvingInfo,
-            lastKnown: AppGroupStore.loadHalving
+            lastKnown: { AppGroupStore.loadHalving() }
         )
     }
 }

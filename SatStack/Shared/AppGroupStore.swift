@@ -26,9 +26,24 @@ enum AppGroupStore {
     /// Key of the user's preferred fiat currency code, mirrored from the app.
     static let preferredFiatCurrencyKey = "preferredFiatCurrency"
 
+    /// Key of the user's preferred balance format (`BalanceDisplayFormat` raw value),
+    /// mirrored from the app.
+    static let preferredBalanceFormatKey = "preferredBalanceFormat"
+
     /// The user's preferred fiat currency code (e.g. "USD"), as last set in the app.
     static var preferredFiatCurrencyCode: String {
-        defaults.string(forKey: preferredFiatCurrencyKey) ?? "USD"
+        preferredFiatCurrencyCode(in: defaults)
+    }
+
+    /// The preferred fiat currency code stored in `store`, or "USD" when none is.
+    static func preferredFiatCurrencyCode(in store: UserDefaults) -> String {
+        store.string(forKey: preferredFiatCurrencyKey) ?? "USD"
+    }
+
+    /// The preferred balance format (`BalanceDisplayFormat` raw value) stored in
+    /// `store`, or `nil` when the app has not mirrored one yet.
+    static func preferredBalanceFormatRawValue(in store: UserDefaults = defaults) -> String? {
+        store.string(forKey: preferredBalanceFormatKey)
     }
 
     // MARK: - Records
@@ -61,48 +76,48 @@ enum AppGroupStore {
     static let fearAndGreedKey = "widget_fear_and_greed"
 
     /// Persists the latest Fear and Greed entry so the widget can read it.
-    static func saveFearAndGreed(_ entry: FearAndGreedEntry, fetchedAt: Date = .now) {
-        saveRecord(entry, fetchedAt: fetchedAt, forKey: fearAndGreedKey)
+    static func saveFearAndGreed(_ entry: FearAndGreedEntry, fetchedAt: Date = .now, in store: UserDefaults = defaults) {
+        saveRecord(entry, fetchedAt: fetchedAt, forKey: fearAndGreedKey, in: store)
     }
 
     /// Reads the last persisted Fear and Greed entry, if any.
-    static func loadFearAndGreed() -> AppGroupRecord<FearAndGreedEntry>? {
-        loadRecord(FearAndGreedEntry.self, forKey: fearAndGreedKey)
+    static func loadFearAndGreed(in store: UserDefaults = defaults) -> AppGroupRecord<FearAndGreedEntry>? {
+        loadRecord(FearAndGreedEntry.self, forKey: fearAndGreedKey, in: store)
     }
 
     // MARK: - Recommended Fees
 
     static let feesKey = "widget_recommended_fees"
 
-    static func saveFees(_ fees: RecommendedFeesResponse, fetchedAt: Date = .now) {
-        saveRecord(fees, fetchedAt: fetchedAt, forKey: feesKey)
+    static func saveFees(_ fees: RecommendedFeesResponse, fetchedAt: Date = .now, in store: UserDefaults = defaults) {
+        saveRecord(fees, fetchedAt: fetchedAt, forKey: feesKey, in: store)
     }
 
-    static func loadFees() -> AppGroupRecord<RecommendedFeesResponse>? {
-        loadRecord(RecommendedFeesResponse.self, forKey: feesKey)
+    static func loadFees(in store: UserDefaults = defaults) -> AppGroupRecord<RecommendedFeesResponse>? {
+        loadRecord(RecommendedFeesResponse.self, forKey: feesKey, in: store)
     }
 
     // MARK: - Halving
 
     static let halvingKey = "widget_halving_info"
 
-    static func saveHalving(_ info: HalvingInfo, fetchedAt: Date = .now) {
-        saveRecord(info, fetchedAt: fetchedAt, forKey: halvingKey)
+    static func saveHalving(_ info: HalvingInfo, fetchedAt: Date = .now, in store: UserDefaults = defaults) {
+        saveRecord(info, fetchedAt: fetchedAt, forKey: halvingKey, in: store)
     }
 
-    static func loadHalving() -> AppGroupRecord<HalvingInfo>? {
-        loadRecord(HalvingInfo.self, forKey: halvingKey)
+    static func loadHalving(in store: UserDefaults = defaults) -> AppGroupRecord<HalvingInfo>? {
+        loadRecord(HalvingInfo.self, forKey: halvingKey, in: store)
     }
 
     // MARK: - Fiat Prices
 
     static let pricesKey = "widget_fiat_prices"
 
-    static func savePrices(_ prices: PricesResponse, fetchedAt: Date = .now) {
-        saveRecord(prices, fetchedAt: fetchedAt, forKey: pricesKey)
+    static func savePrices(_ prices: PricesResponse, fetchedAt: Date = .now, in store: UserDefaults = defaults) {
+        saveRecord(prices, fetchedAt: fetchedAt, forKey: pricesKey, in: store)
     }
 
-    static func loadPrices() -> AppGroupRecord<PricesResponse>? {
-        loadRecord(PricesResponse.self, forKey: pricesKey)
+    static func loadPrices(in store: UserDefaults = defaults) -> AppGroupRecord<PricesResponse>? {
+        loadRecord(PricesResponse.self, forKey: pricesKey, in: store)
     }
 }

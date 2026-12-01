@@ -50,7 +50,7 @@ struct FiatPriceProvider: TimelineProvider {
     private func makeEntry() async -> FiatPriceWidgetEntry {
         let state = await WidgetEntryResolver.resolve(
             fetch: WidgetDataFetcher.prices,
-            lastKnown: AppGroupStore.loadPrices
+            lastKnown: { AppGroupStore.loadPrices() }
         )
         return FiatPriceWidgetEntry(
             date: .now,
