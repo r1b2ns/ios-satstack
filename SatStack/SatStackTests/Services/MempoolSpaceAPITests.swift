@@ -426,4 +426,102 @@ final class MempoolSpaceAPITests: XCTestCase {
             _ = try await self.sut.fetchTransaction(txId: "abc")
         }
     }
+
+    // MARK: - fetchBlockTipHeight
+
+    func test_fetchBlockTipHeight_callsTheTipEndpointAndDecodesTheHeight() async throws {
+        mockNetwork.stubbedResponseData = Data("840000".utf8)
+
+        let height = try await sut.fetchBlockTipHeight()
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/blocks/tip/height")
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(height, 840_000)
+    }
+
+    func test_fetchBlockTipHeight_propagatesServerError() async {
+        mockNetwork.stubbedError = HTTPError.internalServerError
+
+        await assertThrowsHTTPError(.internalServerError) {
+            _ = try await self.sut.fetchBlockTipHeight()
+        }
+    }
+
+    // MARK: - fetchAddressInfo
+
+    private static let address = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+
+    func test_fetchAddressInfo_callsTheAddressEndpointAndDecodesTheStats() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        {
+            "address": "\(Self.address)",
+            "chain_stats": { "funded_txo_count": 3, "funded_txo_sum": 150000, "spent_txo_count": 1, "spent_txo_sum": 50000, "tx_count": 4 },
+            "mempool_stats": { "funded_txo_count": 1, "funded_txo_sum": 20000, "spent_txo_count": 0, "spent_txo_sum": 0, "tx_count": 1 }
+        }
+        """.utf8)
+
+        let info = try await sut.fetchAddressInfo(address: Self.address)
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/address/\(Self.address)")
+        XCTAssertEqual(info.address, Self.address)
+        XCTAssertEqual(info.chainStats.fundedTxoSum, 150_000)
+        XCTAssertEqual(info.chainStats.spentTxoSum, 50_000)
+        XCTAssertEqual(info.chainStats.txCount, 4)
+        XCTAssertEqual(info.mempoolStats.fundedTxoCount, 1)
+        XCTAssertEqual(info.mempoolStats.fundedTxoSum, 20_000)
+    }
+
+    func test_fetchAddressInfo_propagatesNotFoundError() async {
+        mockNetwork.stubbedError = HTTPError.notFound
+
+        await assertThrowsHTTPError(.notFound) {
+            _ = try await self.sut.fetchAddressInfo(address: Self.address)
+        }
+    }
+
+    // MARK: - fetchAddressTransactions
+
+    func test_fetchAddressTransactions_callsTheTransactionsEndpointAndDecodesThem() async throws {
+        mockNetwork.stubbedResponseData = Data("""
+        [
+            {
+                "txid": "aa", "version": 2, "locktime": 0, "size": 222, "weight": 561, "fee": 141,
+                "vin": [ { "prevout": { "scriptpubkey_asm": "OP_0", "scriptpubkey_address": "bc1qother", "value": 60000 } },
+                         { "prevout": null } ],
+                "vout": [ { "scriptpubkey_address": "\(Self.address)", "value": 50000 },
+                          { "scriptpubkey_asm": "OP_RETURN", "value": 0 } ],
+                "status": { "confirmed": true, "block_height": 840000, "block_hash": "00ff", "block_time": 1713571767 }
+            },
+            {
+                "txid": "bb", "version": 2, "locktime": 0, "size": 141, "weight": 561, "fee": 200,
+                "vin": [], "vout": [],
+                "status": { "confirmed": false }
+            }
+        ]
+        """.utf8)
+
+        let transactions = try await sut.fetchAddressTransactions(address: Self.address)
+
+        let request = try XCTUnwrap(mockNetwork.capturedRequests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://mempool.space/api/address/\(Self.address)/txs")
+        XCTAssertEqual(transactions.map(\.txid), ["aa", "bb"])
+        XCTAssertEqual(transactions[0].vin.first?.prevout?.scriptpubkeyAddress, "bc1qother")
+        XCTAssertNil(transactions[0].vin.last?.prevout, "A coinbase input has no prevout")
+        XCTAssertEqual(transactions[0].vout.first?.scriptpubkeyAddress, Self.address)
+        XCTAssertNil(transactions[0].vout.last?.scriptpubkeyAddress, "An OP_RETURN output has no address")
+        XCTAssertEqual(transactions[0].status.blockTime, 1_713_571_767)
+        XCTAssertFalse(transactions[1].status.confirmed)
+        XCTAssertNil(transactions[1].status.blockHeight)
+        XCTAssertNil(transactions[1].status.blockTime)
+    }
+
+    func test_fetchAddressTransactions_propagatesNetworkError() async {
+        mockNetwork.stubbedError = HTTPError.networkError(URLError(.notConnectedToInternet))
+
+        await assertThrowsHTTPError(.networkError(URLError(.notConnectedToInternet))) {
+            _ = try await self.sut.fetchAddressTransactions(address: Self.address)
+        }
+    }
 }
