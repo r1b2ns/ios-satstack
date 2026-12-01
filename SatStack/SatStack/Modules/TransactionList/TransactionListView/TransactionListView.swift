@@ -46,7 +46,7 @@ struct TransactionListView<ViewModel: TransactionListViewModelProtocol>: View {
                 .navigationTitle("Watching")
                 .toolbar { buildToolbar() }
                 .sheet(isPresented: $coordinator.showRegisterTransaction) {
-                    RegisterTransactionView(viewModel: RegisterTransactionViewModel())
+                    RegisterTransactionViewFactory.build()
                         .presentationDetents([.medium])
                         .presentationDragIndicator(.automatic)
                 }
