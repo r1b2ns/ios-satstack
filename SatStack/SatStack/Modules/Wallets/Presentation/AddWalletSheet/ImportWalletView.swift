@@ -70,8 +70,10 @@ struct ImportWalletView<ViewModel: WalletsViewModelProtocol>: View {
     private func buildPasteButton() -> some View {
         Button {
             isInputFocused = false
-            guard let clipboard = UIPasteboard.general.string, !clipboard.isEmpty else { return }
+            // A pasted seed phrase is removed from the pasteboard right after reading it.
+            guard let clipboard = SeedClipboard.paste(from: UIPasteboard.general) else { return }
             input = clipboard
+            checkClipboard()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard")

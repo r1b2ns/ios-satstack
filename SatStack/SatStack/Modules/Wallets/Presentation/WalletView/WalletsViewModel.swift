@@ -393,13 +393,28 @@ final class WalletsViewModel: WalletsViewModelProtocol {
         return result
     }
 
+    /// Prefixes of the extended public keys accepted for watch-only import.
+    static let xpubPrefixes = ["xpub", "ypub", "zpub", "tpub", "upub", "vpub"]
+
+    /// Prefixes of the Bitcoin addresses accepted for watch-only import.
+    static let addressPrefixes = ["bc1", "tb1", "1", "3"]
+
+    /// True when `importWallet(input:)` would treat `input` as a seed phrase,
+    /// i.e. it is neither an extended public key nor an address.
+    static func isSeedPhraseInput(_ input: String) -> Bool {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let isWatchOnly = (xpubPrefixes + addressPrefixes).contains { trimmed.hasPrefix($0) }
+        return !isWatchOnly
+    }
+
     @MainActor
     func importWallet(input: String) async throws {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let source: WalletImportSource
-        let xpubPrefixes = ["xpub", "ypub", "zpub", "tpub", "upub", "vpub"]
-        let addressPrefixes = ["bc1", "tb1", "1", "3"]
+        let xpubPrefixes = Self.xpubPrefixes
+        let addressPrefixes = Self.addressPrefixes
 
         if xpubPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
             guard !uiState.wallets.contains(where: { $0.descriptor == trimmed }) else {
